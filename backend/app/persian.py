@@ -186,16 +186,22 @@ def format_toman(value: float, compact: bool = True) -> str:
 def format_metric_value(value: float, unit: str) -> str:
     if unit == "تومان":
         return format_toman(value, compact=True)
+    if unit == "میلیون تومان":
+        num = f"{value:.1f}".rstrip("0").rstrip(".")
+        return to_persian_digits(f"{num} میلیون تومان")
     if unit == "درصد":
         num = f"{value:.1f}".rstrip("0").rstrip(".")
         return to_persian_digits(f"{num}٪")
     if unit == "دقیقه":
         return to_persian_digits(f"{int(round(value))} دقیقه")
+    if unit == "روز":
+        num = f"{value:.1f}".rstrip("0").rstrip(".")
+        return to_persian_digits(f"{num} روز")
     if unit == "برابر":
         return to_persian_digits(f"{value:.1f}x")
-    if unit in {"کالا", "معامله", "فاکتور", "عدد", "مشتری", "سرنخ"}:
+    if unit in {"کالا", "قلم کالا", "سفارش", "معامله", "فاکتور", "عدد", "مشتری", "سرنخ"}:
         return to_persian_digits(f"{int(round(value)):,} {unit}")
-    if unit == "امتیاز":
+    if unit in {"امتیاز", "از ۵"}:
         return to_persian_digits(f"{value:.1f} از ۵")
     num = f"{value:.2f}".rstrip("0").rstrip(".")
     return to_persian_digits(f"{num} {unit}".strip())

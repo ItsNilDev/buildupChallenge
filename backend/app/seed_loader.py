@@ -15,6 +15,21 @@ SEED_DATA_DIR = BASE_DIR / "app" / "seed_data"
 SAMPLE_FILES_DIR = BASE_DIR / "sample_files"
 
 
+def _normalize_scenario(raw: dict[str, Any]) -> dict[str, Any]:
+    """Normalize both Part 1 (`metrics`/`contact_hint`) and Part 3 (`kpis`/`phone`) seed JSON schemas."""
+    sc = dict(raw)
+    if "metrics" not in sc and "kpis" in sc:
+        sc["metrics"] = sc["kpis"]
+    norm_members = []
+    for tm in sc.get("team_members", []):
+        m = dict(tm)
+        if not m.get("contact_hint") and m.get("phone"):
+            m["contact_hint"] = m["phone"]
+        norm_members.append(m)
+    sc["team_members"] = norm_members
+    return sc
+
+
 def load_all_scenarios() -> list[dict[str, Any]]:
     """
     Load scenarios from backend/app/seed_data/*.json if Part 3 provides them,
@@ -28,8 +43,8 @@ def load_all_scenarios() -> list[dict[str, Any]]:
         for json_file in sorted(SEED_DATA_DIR.glob("*.json")):
             try:
                 data = json.loads(json_file.read_text(encoding="utf-8"))
-                if isinstance(data, dict) and data.get("slug") and data.get("metrics"):
-                    by_slug[data["slug"]] = data
+                if isinstance(data, dict) and data.get("slug") and (data.get("metrics") or data.get("kpis")):
+                    by_slug[data["slug"]] = _normalize_scenario(data)
             except Exception:
                 continue
 

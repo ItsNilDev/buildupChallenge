@@ -162,6 +162,7 @@ class UpdateSettingsRequest(BaseModel):
     anomaly_sensitivity: float | None = Field(default=None, ge=1.0, le=3.5)
     iran_weekend_aware: bool | None = None
     privacy_masking: bool | None = None
+    ai_model: str | None = None
 
 
 class ChatRequest(BaseModel):
@@ -672,6 +673,7 @@ async def analyst_chat(req: AnalystChatRequest) -> dict[str, Any]:
 async def import_business_data(
     file: UploadFile = File(...),
     workspace_name: str | None = Form(default=None),
+    apply_to_workspace_id: str | None = Form(default=None),
 ) -> dict[str, Any]:
     raw = await file.read()
     if not raw:
@@ -687,18 +689,19 @@ async def import_business_data(
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"خطا در پالایش فایل: {exc}") from exc
 
-    slug = f"custom-{uuid.uuid4().hex[:6]}"
+    existing_ws = db.get_workspace(apply_to_workspace_id) if apply_to_workspace_id else None
+    slug = existing_ws["slug"] if existing_ws else f"custom-{uuid.uuid4().hex[:6]}"
     sc_dict = {
         "slug": slug,
-        "name": processed["workspace_name"],
-        "industry": "custom",
-        "industry_fa": "داده آپلودی کاربر",
+        "name": existing_ws["name"] if (existing_ws and not workspace_name) else processed["workspace_name"],
+        "industry": existing_ws["industry"] if existing_ws else "custom",
+        "industry_fa": existing_ws["industry_fa"] if existing_ws else "داده آپلودی کاربر",
         "currency": "تومان",
-        "anomaly_sensitivity": 1.8,
-        "iran_weekend_aware": True,
-        "privacy_masking": True,
+        "anomaly_sensitivity": existing_ws["anomaly_sensitivity"] if existing_ws else 1.8,
+        "iran_weekend_aware": existing_ws["iran_weekend_aware"] if existing_ws else True,
+        "privacy_masking": existing_ws["privacy_masking"] if existing_ws else True,
         "data_quality_score": processed["hygiene"]["data_quality_score"],
-        "team_members": [
+        "team_members": existing_ws["team_members"] if existing_ws else [
             {"name": "مدیر فروش", "role": "فروش و درآمد", "contact_hint": ""},
             {"name": "مدیر عملیات", "role": "عملیات و پشتیبانی", "contact_hint": ""},
         ],
@@ -821,6 +824,10 @@ async def get_settings_endpoint(workspace_id: str | None = Query(default=None)) 
     notes = db.list_team_notes(ws["id"])
     return {
         "workspace": ws,
+        "anomaly_sensitivity": ws["anomaly_sensitivity"],
+        "iran_weekend_aware": ws["iran_weekend_aware"],
+        "privacy_masking": ws["privacy_masking"],
+        "ai_model": settings.AI_MODEL,
         "ai": {
             "mode": "live" if settings.is_live_ai else "mock",
             "base_url": settings.AI_BASE_URL,
@@ -835,6 +842,8 @@ async def get_settings_endpoint(workspace_id: str | None = Query(default=None)) 
 @app.patch("/api/settings")
 async def patch_settings_endpoint(req: UpdateSettingsRequest) -> dict[str, Any]:
     ws = _resolve_workspace(req.workspace_id)
+    if req.ai_model and req.ai_model.strip():
+        settings.AI_MODEL = req.ai_model.strip()
     updated = db.update_workspace_settings(
         ws["id"],
         anomaly_sensitivity=req.anomaly_sensitivity,
@@ -845,6 +854,10 @@ async def patch_settings_endpoint(req: UpdateSettingsRequest) -> dict[str, Any]:
     evaluation, _, _ = _eval_current(updated)
     return {
         "workspace": updated,
+        "anomaly_sensitivity": updated["anomaly_sensitivity"],
+        "iran_weekend_aware": updated["iran_weekend_aware"],
+        "privacy_masking": updated["privacy_masking"],
+        "ai_model": settings.AI_MODEL,
         "health": evaluation["health"],
         "privacy_preview": build_privacy_preview(updated, notes),
     }

@@ -422,14 +422,27 @@ def run_what_if_simulation(
     """
     Deterministic 30-day What-If financial simulation tailored to Iran's volatile market.
     """
-    rev_metric = next((m for m in evaluated_metrics if m["key"] == "revenue"), None)
+    rev_metric = next(
+        (m for m in evaluated_metrics if m["key"] in {"revenue", "monthly_bookings", "branch_revenue"}),
+        next((m for m in evaluated_metrics if m["unit"] == "تومان"), None),
+    )
     daily_rev = (
         rev_metric["baseline_mean"]
         if (rev_metric and rev_metric["baseline_mean"] > 0)
         else 80_000_000.0
     )
-    overdue_metric = next((m for m in evaluated_metrics if m["key"] == "overdue_invoices"), None)
-    overdue_pool = overdue_metric["latest_value"] if overdue_metric else (daily_rev * 3.5)
+    overdue_metric = next(
+        (m for m in evaluated_metrics if m["key"] in {"overdue_invoices", "overdue_invoices_m"}),
+        None,
+    )
+    if overdue_metric:
+        overdue_pool = (
+            overdue_metric["latest_value"] * 1_000_000.0
+            if overdue_metric.get("unit") == "میلیون تومان"
+            else overdue_metric["latest_value"]
+        )
+    else:
+        overdue_pool = daily_rev * 3.5
 
     # Baseline 30-day P&L
     base_monthly_rev = daily_rev * 30.0

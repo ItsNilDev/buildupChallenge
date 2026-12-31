@@ -348,14 +348,20 @@ async def answer_analyst_question(
         q = message.lower()
         keyword_map = [
             ("revenue", ["فروش", "درآمد", "مالی"]),
+            ("monthly_bookings", ["قرارداد", "فروش", "درآمد"]),
+            ("branch_revenue", ["شعبه", "فروش"]),
             ("conversion_rate", ["تبدیل", "درگاه", "پرداخت", "وبسایت", "وب‌سایت"]),
             ("support_response_min", ["پشتیبانی", "تیکت", "پاسخ"]),
             ("stockout_risk_count", ["موجودی", "انبار", "کالا", "اتمام"]),
+            ("low_stock_skus", ["موجودی", "انبار", "کالا", "اتمام"]),
             ("roas", ["تبلیغات", "کمپین", "roas"]),
             ("overdue_invoices", ["معوق", "فاکتور", "مطالبات", "نقدینگی"]),
+            ("overdue_invoices_m", ["معوق", "فاکتور", "مطالبات", "نقدینگی"]),
             ("stalled_deals", ["معامله", "پروپوزال", "راکد", "قیف"]),
             ("ingredient_waste_pct", ["ضایعات", "کیک", "مواد"]),
+            ("raw_material_waste_pct", ["ضایعات", "کیک", "مواد", "شیر"]),
             ("peak_wait_min", ["انتظار", "صف", "اسپرسو"]),
+            ("customer_csat", ["رضایت", "csat", "مشتری"]),
         ]
         for key, words in keyword_map:
             if any(w in q for w in words):
@@ -636,8 +642,11 @@ def build_executive_report(
             "key": m["key"],
             "title": m["title"],
             "actual": m["formatted_value"],
+            "formatted_value": m["formatted_value"],
+            "value": m["latest_value"],
             "baseline": m["formatted_baseline"],
             "change": format_percent_signed(m["change_percent"]),
+            "change_percent": m["change_percent"],
             "z_score": to_persian_digits(f"{m['z_score']:+.2f}"),
             "status": m["status"],
         }
@@ -649,7 +658,9 @@ def build_executive_report(
             "severity": an["severity"],
             "title": f"{an['metric_title']} ({format_percent_signed(an['change_percent'])})",
             "detail": an["root_cause_summary"],
+            "description": an["root_cause_summary"],
             "evidence": an["evidence_badge"],
+            "evidence_badge": an["evidence_badge"],
         }
         for an in anomalies[:4]
     ]
@@ -659,7 +670,9 @@ def build_executive_report(
                 "severity": "POSITIVE",
                 "title": "عملکرد پایدار شاخص‌ها",
                 "detail": "تمام شاخص‌های کلیدی در محدوده نرمال آماری قرار دارند.",
+                "description": "تمام شاخص‌های کلیدی در محدوده نرمال آماری قرار دارند.",
                 "evidence": "پایش خودکار ۳۰ روزه",
+                "evidence_badge": "پایش خودکار ۳۰ روزه",
             }
         )
 
@@ -667,9 +680,12 @@ def build_executive_report(
         {
             "title": a["title"],
             "assignee": f"{a['assignee_name']} ({a['assignee_role']})",
+            "assignee_name": a["assignee_name"],
+            "assignee_role": a["assignee_role"],
             "priority": a["priority_label_fa"],
             "status": a["status"],
             "financial_impact": format_toman(a["financial_impact_toman"]) if a["financial_impact_toman"] > 0 else "عملیاتی",
+            "financial_impact_toman": a["financial_impact_toman"],
         }
         for a in actions
         if a["status"] != "DISMISSED"

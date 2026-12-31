@@ -23,6 +23,11 @@ COLUMN_PATTERNS: list[tuple[str, dict[str, Any], list[str]]] = [
         ["فروش", "درآمد", "مبلغ", "revenue", "sales", "amount", "income", "جمع فاکتور"],
     ),
     (
+        "orders_count",
+        {"title": "تعداد سفارش روزانه", "unit": "سفارش", "direction": "UP_IS_GOOD", "weight": 1.1},
+        ["تعداد سفارش", "سفارش", "تعداد فاکتور", "orders", "order_count"],
+    ),
+    (
         "conversion_rate",
         {"title": "نرخ تبدیل وب‌سایت", "unit": "درصد", "direction": "UP_IS_GOOD", "weight": 1.3},
         ["نرخ تبدیل", "تبدیل", "conversion", "cvr", "cr"],
@@ -72,8 +77,8 @@ def _clean_number_cell(raw: Any) -> tuple[float | None, bool, bool]:
     if not s_orig or s_orig in {"-", "—", "nan", "None", "null", "ندارد"}:
         return None, False, False
 
-    had_persian = bool(re.search(r"[۰-۹٠-٩٬٫٪]", s_orig))
-    explicit_rial = "ریال" in s_orig or "rial" in s_orig.lower()
+    had_persian = bool(re.search(r"[۰-۹٠-٩٬٫٪يك]", s_orig))
+    explicit_rial = ("ریال" in s_orig) or ("ريال" in s_orig) or ("rial" in s_orig.lower())
 
     s = normalize_persian_text(s_orig)
     # Persian thousands separator (٬) and decimal separator (٫)
@@ -224,39 +229,56 @@ def process_uploaded_business_file(
 
     for raw_col, spec in metric_cols.items():
         vals: list[float | None] = []
-        cell_rial_hits = 0
+        cell_rial_flags: list[bool] = []
+        cell_toman_hits = 0
         for raw_v in df[raw_col].tolist():
             val, had_fa, is_rial = _clean_number_cell(raw_v)
             if had_fa:
                 persian_digits_normalized += 1
-            if is_rial:
-                cell_rial_hits += 1
+            if raw_v and ("تومان" in str(raw_v) or "تومن" in str(raw_v)):
+                cell_toman_hits += 1
+            cell_rial_flags.append(is_rial)
             vals.append(val)
 
         non_null = [v for v in vals if v is not None]
         if not non_null:
             continue
 
-        # Detect Rial vs Toman
+        # Smart Rial -> Toman conversion (handles BOTH whole-column Rial AND mixed Rial/Toman cells!)
         is_currency = spec["unit"] == "تومان"
-        median_val = sorted(non_null)[len(non_null) // 2]
-        convert_rial = False
-        if is_currency and (spec["header_is_rial"] or cell_rial_hits > 0):
-            convert_rial = True
-        elif is_currency and median_val >= 500_000_000:
-            # Heuristic: daily sales >= 500M with Persian Rial formatting -> likely Rial
-            convert_rial = True
-
-        if convert_rial:
-            vals = [(v / 10.0) if v is not None else None for v in vals]
+        cell_rial_hits = sum(1 for f in cell_rial_flags if f)
+        if is_currency and cell_rial_hits > 0 and cell_toman_hits > 0:
+            # Mixed column: convert ONLY the cells tagged as Rial!
+            vals = [
+                (v / 10.0) if (v is not None and is_r) else v
+                for v, is_r in zip(vals, cell_rial_flags)
+            ]
             non_null = [v for v in vals if v is not None]
             rial_to_toman_converted = True
             issues.append(
                 {
                     "severity": "INFO",
-                    "message": f"ستون «{spec['title']}» به ریال بود و خودکار به تومان تبدیل شد (÷ ۱۰).",
+                    "message": f"{to_persian_digits(cell_rial_hits)} ردیف ریالی در ستون ترکیبی «{spec['title']}» به تومان یکسان‌سازی شد (÷ ۱۰).",
                 }
             )
+        else:
+            median_val = sorted(non_null)[len(non_null) // 2]
+            convert_whole = False
+            if is_currency and (spec["header_is_rial"] or cell_rial_hits > 0):
+                convert_whole = True
+            elif is_currency and median_val >= 500_000_000 and cell_toman_hits == 0:
+                convert_whole = True
+
+            if convert_whole:
+                vals = [(v / 10.0) if v is not None else None for v in vals]
+                non_null = [v for v in vals if v is not None]
+                rial_to_toman_converted = True
+                issues.append(
+                    {
+                        "severity": "INFO",
+                        "message": f"ستون «{spec['title']}» به ریال بود و خودکار به تومان تبدیل شد (÷ ۱۰).",
+                    }
+                )
 
         # Fill missing cells with column median
         fill_val = sorted(non_null)[len(non_null) // 2]
@@ -382,7 +404,7 @@ _CORRELATION_RULES: list[dict[str, Any]] = [
     },
     {
         "keywords": ["انبار", "موجودی", "تمام", "ته کشید", "صفر", "تامین", "تأمین", "پیش‌فاکتور", "بار جدید", "کالا", "شارژ"],
-        "metric_keys": ["stockout_risk_count", "revenue"],
+        "metric_keys": ["stockout_risk_count", "low_stock_skus", "revenue"],
         "category": "انبار",
         "role": "مسئول انبار و تأمین",
         "insight_template": "پیام انباردار علت ریشه‌ای ریسک در {metric} ({chg}) را تایید می‌کند: کمبود موجودی کالاهای پرفروش مستقیماً فروش روزهای آینده را تهدید می‌کند.",
@@ -390,7 +412,7 @@ _CORRELATION_RULES: list[dict[str, Any]] = [
     },
     {
         "keywords": ["تیکت", "پشتیبانی", "پاسخگویی", "مشتری", "تماس", "اعتراض", "شکایت", "صف", "انتظار"],
-        "metric_keys": ["support_response_min", "peak_wait_min", "csat_score"],
+        "metric_keys": ["support_response_min", "peak_wait_min", "csat_score", "customer_csat"],
         "category": "پشتیبانی",
         "role": "سرپرست پشتیبانی",
         "insight_template": "انباشت پیام‌های پشتیبانی هم‌راستا با جهش {metric} ({chg}) است و نشان می‌دهد بحران فعلی به نارضایتی مشتریان سرریز شده است.",
@@ -398,7 +420,7 @@ _CORRELATION_RULES: list[dict[str, Any]] = [
     },
     {
         "keywords": ["فاکتور", "معوق", "چک", "وصول", "نقدینگی", "حقوق", "بدهی", "پروپوزال", "قرارداد", "ضمانت"],
-        "metric_keys": ["overdue_invoices", "stalled_deals", "revenue"],
+        "metric_keys": ["overdue_invoices", "overdue_invoices_m", "stalled_deals", "revenue", "monthly_bookings"],
         "category": "مالی",
         "role": "مدیر مالی و فروش",
         "insight_template": "تطبیق گزارش مالی/فروش تیم با {metric} ({chg}) نشان‌دهنده گلوگاه وصول مطالبات و توقف قراردادهاست که نقدینگی ماه جاری را تحت فشار می‌گذارد.",
@@ -406,7 +428,7 @@ _CORRELATION_RULES: list[dict[str, Any]] = [
     },
     {
         "keywords": ["اسپرسو", "دستگاه", "خراب", "ضایعات", "کیک", "دسر", "شعبه", "مواد اولیه"],
-        "metric_keys": ["ingredient_waste_pct", "peak_wait_min", "revenue"],
+        "metric_keys": ["ingredient_waste_pct", "raw_material_waste_pct", "peak_wait_min", "revenue", "branch_revenue"],
         "category": "عملیات",
         "role": "سرپرست شعبه",
         "insight_template": "گزارش میدانی شعبه دقیقاً توضیح می‌دهد چرا {metric} ({chg}) دچار ناهنجاری شده: افت ظرفیت تجهیز باعث صف طولانی و افزایش ضایعات شده است.",
