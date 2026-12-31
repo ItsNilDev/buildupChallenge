@@ -76,6 +76,8 @@ class AnalystReplyLLM(BaseModel):
     evidence_badges: list[str] = Field(default_factory=list)
     follow_up_questions: list[str] = Field(default_factory=list)
     proposed_action: ProposedActionSimpleLLM | None = None
+    action_title: str | None = None
+    action_assignee: str | None = None
 
 
 class RescueStepLLM(BaseModel):
@@ -400,74 +402,39 @@ async def answer_analyst_question(
 
     total_financial_risk = sum(float(a.get("financial_impact_toman", 0)) for a in open_actions)
 
-    compact_ctx = {
-        "workspace": workspace["name"],
-        "industry": workspace.get("industry_fa", workspace["industry"]),
-        "today_jalali": today_jalali_str(),
-        "critical_anomalies_count": evaluation["health"]["critical_count"],
-        "warning_anomalies_count": evaluation["health"]["warning_count"],
-        "total_open_financial_impact_toman": round(total_financial_risk),
-        "focused_kpi": (
-            {
-                "key": target_metric["key"],
-                "title": target_metric["title"],
-                "latest": target_metric["formatted_value"],
-                "baseline": target_metric["formatted_baseline"],
-                "change_percent": target_metric["change_percent"],
-                "z_score": target_metric["z_score"],
-                "status": target_metric["status"],
-                "why_short": target_metric["why_short"],
-                "drivers": target_metric["root_cause_drivers"],
-                "evidence_badge": target_metric["evidence_badge"],
-            }
-            if target_metric
-            else None
-        ),
-        "all_kpis": [
-            {
-                "key": m["key"],
-                "title": m["title"],
-                "latest": m["formatted_value"],
-                "baseline": m["formatted_baseline"],
-                "change_percent": m["change_percent"],
-                "z_score": m["z_score"],
-                "status": m["status"],
-                "why_short": m["why_short"],
-            }
-            for m in metrics
-        ],
-        "open_actions": [
-            {
-                "title": a["title"],
-                "assignee": f"{a['assignee_name']} ({a['assignee_role']})",
-                "priority": a["priority_label_fa"],
-                "financial_impact_toman": a["financial_impact_toman"],
-                "estimated_minutes": a["estimated_minutes"],
-            }
-            for a in open_actions[:5]
-        ],
-        "team_notes": [{"sender": n["sender"], "channel": n["channel"], "content": n["content"]} for n in notes[:5]],
-        "correlations": [
-            {"kpi": c["kpi_title"], "insight": c["root_cause_insight"], "confidence": c["confidence"]}
-            for c in correlations[:4]
-        ],
-    }
+    # Keep prompt ultra-tight (~1.2k chars) so small/fast models (gpt-6.1-terra / gpt-5.4-mini) respond in 2-5s!
+    kpi_lines = [
+        f"- {m['title']}: {m['formatted_value']} (معمول: {m['formatted_baseline']}، تغییر: {format_percent_signed(m['change_percent'])}، Z={m['z_score']}، وضعیت: {m['status']})"
+        for m in metrics
+    ]
+    note_lines = [f"- {n['sender']}: {n['content'][:140]}" for n in notes[:3]]
+    act_lines = [
+        f"- {a['title']} (مسئول: {a['assignee_name']}، اثر: {format_toman(a['financial_impact_toman'])})"
+        for a in open_actions[:3]
+    ]
+    focus_line = (
+        f"شاخص هدف: {target_metric['title']} = {target_metric['formatted_value']} | علت: {target_metric['why_short']}"
+        if target_metric
+        else ""
+    )
 
     prompt = (
-        f"پرسش فعلی مدیر: «{message}»\n"
-        "تحلیل دقیق، مستند به ارقام واقعی و بدون کلی‌گویی را در JSON با این ساختار برگردان:\n"
-        '{"answer": "متن مارک‌داون فارسی ساختارمند (بولت و تیتر کوتاه)", '
-        '"key_numbers": [{"label": "...", "value": "..."}], '
-        '"evidence_badges": ["..."], '
-        '"follow_up_questions": ["سوال پیشنهادی ۱", "سوال پیشنهادی ۲", "سوال پیشنهادی ۳"], '
-        '"proposed_action": {"title": "...", "description": "...", "category": "عملیات", '
-        '"impact_score": 9, "urgency_score": 9, "assignee_name": "...", "draft_message": "..."}}\n\n'
-        f"داده‌های تاییدشده کسب‌وکار:\n{json.dumps(compact_ctx, ensure_ascii=False)}"
+        f"کسب‌وکار: {workspace['name']} | تاریخ: {today_jalali_str()} | جمع اثر مالی اقدامات باز: {format_toman(total_financial_risk)}\n"
+        f"{focus_line}\n"
+        f"شاخص‌ها:\n" + "\n".join(kpi_lines) + "\n"
+        f"پیام‌های تیم:\n" + ("\n".join(note_lines) or "ندارد") + "\n"
+        f"اقدامات باز:\n" + ("\n".join(act_lines) or "ندارد") + "\n\n"
+        f"سؤال مدیر: «{message}»\n"
+        "فقط JSON معتبر فارسی و مختصر با این کلیدها برگردان:\n"
+        '{"answer": "تحلیل دقیق در ۳ تا ۵ بولت کوتاه فارسی", '
+        '"key_numbers": [{"label": "عنوان", "value": "عدد"}], '
+        '"follow_up_questions": ["سوال ۱", "سوال ۲", "سوال ۳"], '
+        '"action_title": "عنوان یک اقدام فوری پیشنهادی", "action_assignee": "نام مسئول"}'
     )
 
     chat_hist = [
-        {"role": h["role"], "content": h["content"]}
-        for h in (history or [])[-6:]
+        {"role": h["role"], "content": h["content"][:350]}
+        for h in (history or [])[-4:]
         if h.get("content")
     ]
 
@@ -480,13 +447,37 @@ async def answer_analyst_question(
     )
 
     if isinstance(llm_res, AnalystReplyLLM):
+        team = workspace.get("team_members", [])
+        default_assignee = team[0]["name"] if team else "مدیر عملیات"
+        focus_badge = [target_metric["evidence_badge"]] if target_metric else (
+            [evaluation["top_anomalies"][0]["evidence_badge"]] if evaluation["top_anomalies"] else []
+        )
+        linked_corr = next(
+            (c for c in correlations if target_metric and c["kpi_key"] == target_metric["key"]),
+            correlations[0] if correlations else None,
+        )
+        if linked_corr and linked_corr["evidence_badge"] not in focus_badge:
+            focus_badge.append(linked_corr["evidence_badge"])
+
+        proposed_out = llm_res.proposed_action.model_dump() if llm_res.proposed_action else None
+        if not proposed_out and llm_res.action_title:
+            assg = llm_res.action_assignee or default_assignee
+            proposed_out = {
+                "title": llm_res.action_title,
+                "description": f"پیشنهاد تحلیلگر هوشمند مدیریار ({used_model})",
+                "category": "عملیات",
+                "impact_score": 9,
+                "urgency_score": 9,
+                "assignee_name": assg,
+                "draft_message": build_three_tone_drafts(llm_res.action_title, assg, focus_badge[0] if focus_badge else "")["firm"],
+            }
+
         return {
             "answer": llm_res.answer,
-            "key_numbers": [k.model_dump() for k in llm_res.key_numbers],
-            "evidence_badges": llm_res.evidence_badges
-            or ([target_metric["evidence_badge"]] if target_metric else []),
+            "key_numbers": [k.model_dump() for k in llm_res.key_numbers][:4],
+            "evidence_badges": llm_res.evidence_badges or focus_badge,
             "follow_up_questions": llm_res.follow_up_questions[:3],
-            "proposed_action": llm_res.proposed_action.model_dump() if llm_res.proposed_action else None,
+            "proposed_action": proposed_out,
             "mode": mode,
             "model": used_model,
             "fallback_reason": fallback_reason,
