@@ -1,0 +1,1122 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>مدیر‌یار | دستیار هوشمند مدیر کسب‌وکار</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <!-- Mobile Sidebar Backdrop -->
+  <div id="sidebarOverlay" class="sidebar-overlay hidden" aria-hidden="true"></div>
+
+  <!-- Fixed Right RTL Sidebar -->
+  <aside id="appSidebar" class="sidebar" aria-label="منوی اصلی مدیر‌یار">
+    <div class="sidebar-brand">
+      <div class="brand-logo" aria-hidden="true">
+        <svg viewBox="0 0 36 36" width="38" height="38" fill="none">
+          <rect width="36" height="36" rx="10" fill="url(#brandGrad)"/>
+          <path d="M10 24L15 14L20 19L26 11" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+          <circle cx="26" cy="11" r="2.7" fill="#34d399"/>
+          <defs>
+            <linearGradient id="brandGrad" x1="0" y1="0" x2="36" y2="36" gradientUnits="userSpaceOnUse">
+              <stop stop-color="#3b82f6"/>
+              <stop offset="1" stop-color="#0d9488"/>
+            </linearGradient>
+          </defs>
+        </svg>
+      </div>
+      <div class="brand-titles">
+        <div class="brand-name">مدیر‌یار</div>
+        <div class="brand-sub">دستیار هوشمند مدیریت</div>
+      </div>
+      <button type="button" id="sidebarCloseBtn" class="sidebar-close-btn" aria-label="بستن منو">✕</button>
+    </div>
+
+    <div class="sidebar-biz-card">
+      <strong id="sidebarBusinessName">فروشگاه و پخش لوازم دیجیتال آوا</strong>
+      <span id="sidebarReportDate" class="biz-date">در حال همگام‌سازی...</span>
+    </div>
+
+    <nav class="sidebar-nav" aria-label="بخش‌های داشبورد">
+      <button type="button" class="nav-item active" data-view="overview">
+        <span class="nav-icon" aria-hidden="true">
+          <svg viewBox="0 0 20 20" width="18" height="18" fill="none">
+            <rect x="3" y="3" width="6" height="6" rx="1.6" stroke="currentColor" stroke-width="1.7"/>
+            <rect x="11" y="3" width="6" height="6" rx="1.6" stroke="currentColor" stroke-width="1.7"/>
+            <rect x="3" y="11" width="6" height="6" rx="1.6" stroke="currentColor" stroke-width="1.7"/>
+            <rect x="11" y="11" width="6" height="6" rx="1.6" stroke="currentColor" stroke-width="1.7"/>
+          </svg>
+        </span>
+        <span class="nav-label">داشبورد اصلی</span>
+      </button>
+
+      <button type="button" class="nav-item" data-view="messages">
+        <span class="nav-icon" aria-hidden="true">
+          <svg viewBox="0 0 20 20" width="18" height="18" fill="none">
+            <path d="M10 3a5 5 0 0 0-5 5v3.2L3.5 13.5h13L15 11.2V8a5 5 0 0 0-5-5Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+            <path d="M8.2 15.8a2 2 0 0 0 3.6 0" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+          </svg>
+        </span>
+        <span class="nav-label">پیام‌ها و هشدارها</span>
+        <span id="sidebarUnreadBadge" class="nav-badge badge-rose hidden">۰</span>
+      </button>
+
+      <button type="button" class="nav-item" data-view="shipments">
+        <span class="nav-icon" aria-hidden="true">
+          <svg viewBox="0 0 20 20" width="18" height="18" fill="none">
+            <path d="M10 17s5.5-4.3 5.5-9A5.5 5.5 0 1 0 4.5 8c0 4.7 5.5 9 5.5 9Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+            <circle cx="10" cy="8" r="2" stroke="currentColor" stroke-width="1.7"/>
+          </svg>
+        </span>
+        <span class="nav-label">مرسولات سراسر ایران</span>
+        <span id="sidebarShipmentIssueBadge" class="nav-badge badge-amber hidden">۰</span>
+      </button>
+
+      <button type="button" class="nav-item" data-view="entry">
+        <span class="nav-icon" aria-hidden="true">
+          <svg viewBox="0 0 20 20" width="18" height="18" fill="none">
+            <circle cx="10" cy="10" r="7" stroke="currentColor" stroke-width="1.7"/>
+            <path d="M10 6.8v6.4M6.8 10h6.4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+          </svg>
+        </span>
+        <span class="nav-label">ثبت و ورود اطلاعات</span>
+      </button>
+
+      <button type="button" class="nav-item" data-view="finance">
+        <span class="nav-icon" aria-hidden="true">
+          <svg viewBox="0 0 20 20" width="18" height="18" fill="none">
+            <rect x="2.5" y="4.5" width="15" height="11" rx="2" stroke="currentColor" stroke-width="1.7"/>
+            <path d="M2.5 8.5h15" stroke="currentColor" stroke-width="1.7"/>
+            <circle cx="6.2" cy="12" r="1" fill="currentColor"/>
+          </svg>
+        </span>
+        <span class="nav-label">مالی و چک‌ها</span>
+      </button>
+
+      <button type="button" class="nav-item" data-view="inventory">
+        <span class="nav-icon" aria-hidden="true">
+          <svg viewBox="0 0 20 20" width="18" height="18" fill="none">
+            <path d="M3.5 6.5L10 3l6.5 3.5v7L10 17l-6.5-3.5v-7Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+            <path d="M3.5 6.5L10 10l6.5-3.5M10 10v7" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+          </svg>
+        </span>
+        <span class="nav-label">انبار و فروش</span>
+      </button>
+
+      <button type="button" class="nav-item" data-view="actions">
+        <span class="nav-icon" aria-hidden="true">
+          <svg viewBox="0 0 20 20" width="18" height="18" fill="none">
+            <rect x="3.5" y="3.5" width="13" height="13" rx="2.6" stroke="currentColor" stroke-width="1.7"/>
+            <path d="M6.8 10.2L9 12.4L13.5 7.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </span>
+        <span class="nav-label">اقدامات و پیگیری‌ها</span>
+        <span id="sidebarPendingActionsBadge" class="nav-badge badge-sky hidden">۰</span>
+      </button>
+    </nav>
+
+    <div class="sidebar-footer">
+      <div class="sidebar-pill pill-hesabfa" id="hesabfaBadge" title="ساختار داده حسابفا فعال است">
+        <span class="status-dot pulse"></span>
+        <span>ساختار حسابفا — دمو</span>
+      </div>
+      <div class="sidebar-pill pill-telegram-off" id="telegramBadge" title="فاز ۲ — فعلاً غیرفعال (ذخیره‌شده برای مرحله بعد)">
+        <svg viewBox="0 0 16 16" width="13" height="13" fill="none" aria-hidden="true">
+          <circle cx="8" cy="8" r="6.5" stroke="currentColor" stroke-width="1.4"/>
+          <path d="M5.5 5.5L10.5 10.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+        </svg>
+        <span>اتصال تلگرام: فاز ۲ (فعلاً غیرفعال)</span>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Main Workspace Shell -->
+  <div class="app-shell">
+    <!-- Top Bar -->
+    <header class="topbar">
+      <div class="topbar-right">
+        <button type="button" id="mobileMenuBtn" class="icon-btn mobile-only" aria-label="باز کردن منو">
+          <svg viewBox="0 0 20 20" width="20" height="20" fill="none">
+            <path d="M3 5.5h14M3 10h14M3 14.5h14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+          </svg>
+        </button>
+        <div>
+          <h1 id="pageViewTitle" class="topbar-title">داشبورد اصلی</h1>
+          <div class="topbar-meta">
+            <span id="businessName">فروشگاه و پخش لوازم دیجیتال آوا</span>
+            <span class="meta-dot">•</span>
+            <span id="reportDate" class="meta-date">گزارش روزانه</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="topbar-left">
+        <nav class="role-switcher" aria-label="انتخاب نقش مدیریتی">
+          <button type="button" class="role-btn active" data-role="ceo">مدیرعامل</button>
+          <button type="button" class="role-btn" data-role="finance">مدیر مالی</button>
+          <button type="button" class="role-btn" data-role="inventory">مدیر انبار</button>
+          <button type="button" class="role-btn" data-role="logistics">لجستیک</button>
+        </nav>
+
+        <button type="button" id="quickEntryBtn" class="btn btn-primary btn-sm">+ ثبت جدید</button>
+
+        <button type="button" id="topbarBellBtn" class="bell-btn" aria-label="پیام‌های مشکلات">
+          <svg viewBox="0 0 20 20" width="19" height="19" fill="none">
+            <path d="M10 3a5 5 0 0 0-5 5v3.2L3.5 13.5h13L15 11.2V8a5 5 0 0 0-5-5Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+            <path d="M8.2 15.8a2 2 0 0 0 3.6 0" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+          </svg>
+          <span id="topbarUnreadBadge" class="bell-badge hidden">۰</span>
+        </button>
+      </div>
+    </header>
+
+    <div id="loadingBar" class="loading-bar hidden" aria-hidden="true"></div>
+
+    <main class="main-views">
+
+      <!-- =====================================================
+           VIEW 1: OVERVIEW (داشبورد اصلی — Review-First)
+           ===================================================== -->
+      <section id="view-overview" class="view-section active" aria-label="داشبورد اصلی">
+        <div class="hero-grid">
+          <article class="card brief-card">
+            <div class="card-header">
+              <div class="card-title-group">
+                <span class="icon-badge icon-indigo" aria-hidden="true">
+                  <svg viewBox="0 0 20 20" width="18" height="18" fill="none">
+                    <path d="M10 3v2M10 15v2M3 10h2M15 10h2M5.05 5.05l1.41 1.41M13.54 13.54l1.41 1.41M14.95 5.05l-1.41 1.41M6.46 13.54l-1.41 1.41" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+                    <circle cx="10" cy="10" r="3" stroke="currentColor" stroke-width="1.7"/>
+                  </svg>
+                </span>
+                <h2>خلاصه صبحگاهی</h2>
+              </div>
+              <span id="activeRoleBadge" class="tag tag-navy">مدیرعامل</span>
+            </div>
+
+            <h3 id="briefHeadline" class="brief-headline">در حال تحلیل...</h3>
+            <ul id="briefSummaryList" class="brief-bullets">
+              <li>در حال دریافت گزارش...</li>
+            </ul>
+
+            <div class="brief-highlights">
+              <div class="highlight-box highlight-win">
+                <div class="highlight-label">✓ نقطه قوت</div>
+                <p id="briefTopWin">—</p>
+              </div>
+              <div class="highlight-box highlight-risk">
+                <div class="highlight-label">⚠ ریسک اصلی</div>
+                <p id="briefTopRisk">—</p>
+              </div>
+            </div>
+          </article>
+
+          <article class="card health-card">
+            <div class="card-header">
+              <div class="card-title-group">
+                <span class="icon-badge icon-emerald" aria-hidden="true">
+                  <svg viewBox="0 0 20 20" width="18" height="18" fill="none">
+                    <path d="M3 10h3l2-5 3 10 2-5h4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+                  </svg>
+                </span>
+                <h2>سلامت کسب‌وکار</h2>
+              </div>
+              <span id="healthStatusPill" class="tag tag-amber">نیازمند توجه</span>
+            </div>
+
+            <div class="health-body">
+              <div class="health-ring-wrap">
+                <svg class="health-ring" viewBox="0 0 140 140" width="128" height="128" aria-label="امتیاز کلی سلامت">
+                  <circle class="ring-track" cx="70" cy="70" r="56" stroke-width="12" fill="none"/>
+                  <circle id="healthRingProgress" class="ring-progress" cx="70" cy="70" r="56" stroke-width="12" fill="none" stroke-linecap="round" stroke-dasharray="351.86" stroke-dashoffset="351.86"/>
+                </svg>
+                <div class="ring-center">
+                  <span id="healthOverallValue" class="ring-value">۰</span>
+                  <span class="ring-max">از ۱۰۰</span>
+                </div>
+              </div>
+
+              <div class="health-bars">
+                <div class="mini-bar-item">
+                  <div class="mini-bar-head"><span>نقدینگی</span><strong id="healthCashflowVal">۰٪</strong></div>
+                  <div class="mini-bar-track"><div id="healthCashflowBar" class="mini-bar-fill" style="width:0%"></div></div>
+                </div>
+                <div class="mini-bar-item">
+                  <div class="mini-bar-head"><span>انبار</span><strong id="healthInventoryVal">۰٪</strong></div>
+                  <div class="mini-bar-track"><div id="healthInventoryBar" class="mini-bar-fill" style="width:0%"></div></div>
+                </div>
+                <div class="mini-bar-item">
+                  <div class="mini-bar-head"><span>فروش</span><strong id="healthSalesVal">۰٪</strong></div>
+                  <div class="mini-bar-track"><div id="healthSalesBar" class="mini-bar-fill" style="width:0%"></div></div>
+                </div>
+                <div class="mini-bar-item">
+                  <div class="mini-bar-head"><span>مشتریان</span><strong id="healthCustomersVal">۰٪</strong></div>
+                  <div class="mini-bar-track"><div id="healthCustomersBar" class="mini-bar-fill" style="width:0%"></div></div>
+                </div>
+                <div class="mini-bar-item">
+                  <div class="mini-bar-head"><span>لجستیک</span><strong id="healthLogisticsVal">۰٪</strong></div>
+                  <div class="mini-bar-track"><div id="healthLogisticsBar" class="mini-bar-fill" style="width:0%"></div></div>
+                </div>
+              </div>
+            </div>
+          </article>
+        </div>
+
+        <div class="kpi-strip" id="kpiStrip"></div>
+
+        <div class="charts-grid">
+          <article class="card chart-card">
+            <div class="card-header">
+              <h2>فروش و مرجوعی ۱۴ روزه</h2>
+              <div class="chart-legend">
+                <span class="legend-item"><i class="legend-swatch swatch-sales"></i>فروش</span>
+                <span class="legend-item"><i class="legend-swatch swatch-returns"></i>مرجوعی</span>
+              </div>
+            </div>
+            <div class="svg-chart-wrap" id="dailySalesChartWrap">
+              <div id="dailySalesChart" class="svg-chart-host"></div>
+              <div id="salesTooltip" class="chart-tooltip hidden" role="status"></div>
+            </div>
+          </article>
+
+          <article class="card chart-card">
+            <div class="card-header">
+              <h2>سلامت بخش‌ها</h2>
+              <span class="tag tag-slate">پایش زنده</span>
+            </div>
+            <div class="svg-chart-wrap" id="deptRiskChartWrap">
+              <div id="deptRiskChart" class="svg-chart-host"></div>
+            </div>
+          </article>
+        </div>
+
+        <div class="overview-bottom-grid">
+          <article class="card">
+            <div class="card-header">
+              <h2>فوری‌های امروز</h2>
+              <div class="inline-actions">
+                <button type="button" class="btn btn-secondary btn-xs" data-goto-view="messages">صندوق پیام‌ها</button>
+                <button type="button" class="btn btn-primary btn-xs" data-goto-view="shipments">نقشه ارسال</button>
+              </div>
+            </div>
+            <div id="overviewTopProblems" class="compact-problem-list"></div>
+          </article>
+
+          <article class="card">
+            <div class="card-header">
+              <h2>رخدادهای اخیر</h2>
+              <button type="button" class="btn btn-secondary btn-xs" data-goto-view="entry">+ ثبت جدید</button>
+            </div>
+            <ul id="overviewEventLog" class="event-log-list"></ul>
+          </article>
+        </div>
+      </section>
+
+      <!-- =====================================================
+           VIEW 2: MESSAGES & ALERTS (پیام‌ها و هشدارها)
+           ===================================================== -->
+      <section id="view-messages" class="view-section" aria-label="پیام‌ها و هشدارها">
+        <div class="messages-layout">
+          <div class="messages-main-col">
+            <article class="card">
+              <div class="card-header wrap-header">
+                <div class="card-title-group">
+                  <span class="icon-badge icon-rose" aria-hidden="true">🔔</span>
+                  <h2>صندوق پیام‌های مدیر</h2>
+                </div>
+                <div class="inline-actions">
+                  <span id="messagesUnreadPill" class="tag tag-rose">۰ خوانده‌نشده</span>
+                  <button type="button" id="markAllReadBtn" class="btn btn-secondary btn-xs">خواندن همه</button>
+                </div>
+              </div>
+
+              <div class="filter-pills" id="messageFilters" role="tablist">
+                <button type="button" class="filter-pill active" data-msg-filter="all">همه</button>
+                <button type="button" class="filter-pill" data-msg-filter="unread">خوانده‌نشده</button>
+                <button type="button" class="filter-pill" data-msg-filter="critical">بحرانی</button>
+                <button type="button" class="filter-pill" data-msg-filter="finance">مالی</button>
+                <button type="button" class="filter-pill" data-msg-filter="inventory">انبار</button>
+                <button type="button" class="filter-pill" data-msg-filter="logistics">لجستیک</button>
+                <button type="button" class="filter-pill" data-msg-filter="sales">فروش</button>
+                <button type="button" class="filter-pill" data-msg-filter="customers">مشتریان</button>
+              </div>
+
+              <div id="messagesList" class="messages-list"></div>
+            </article>
+
+            <article class="card">
+              <div class="card-header wrap-header">
+                <h2>هشدارهای بخش‌ها</h2>
+                <span id="alertsCountBadge" class="tag tag-amber">۰ هشدار</span>
+              </div>
+              <div class="filter-pills" id="alertFilters">
+                <button type="button" class="filter-pill active" data-dept="all">همه</button>
+                <button type="button" class="filter-pill" data-dept="finance">مالی</button>
+                <button type="button" class="filter-pill" data-dept="inventory">انبار</button>
+                <button type="button" class="filter-pill" data-dept="logistics">لجستیک</button>
+                <button type="button" class="filter-pill" data-dept="sales">فروش</button>
+                <button type="button" class="filter-pill" data-dept="customers">مشتریان</button>
+              </div>
+              <div id="alertsList" class="alerts-list"></div>
+            </article>
+          </div>
+
+          <article class="card qa-card sticky-side-card">
+            <div class="card-header">
+              <h2>پرسش سریع از دستیار</h2>
+              <span class="tag tag-emerald">زنده</span>
+            </div>
+
+            <div class="qa-chips" id="qaChips">
+              <button type="button" class="qa-chip" data-q="چک‌های این هفته چطوره؟">چک‌های هفته؟</button>
+              <button type="button" class="qa-chip" data-q="مشکل ارسال‌های اهواز و تبریز چیه؟">گلوگاه ارسال؟</button>
+              <button type="button" class="qa-chip" data-q="کدوم کالا داره تموم می‌شه؟">کالاهای کم‌موجود؟</button>
+              <button type="button" class="qa-chip" data-q="چرا مرجوعی زیاد شده؟">دلیل مرجوعی؟</button>
+              <button type="button" class="qa-chip" data-q="اولویت اول امروز چیه؟">اولویت اول؟</button>
+            </div>
+
+            <form id="qaForm" class="qa-form">
+              <input type="text" id="qaInput" class="qa-input" placeholder="سوال خود را بپرسید..." autocomplete="off">
+              <button type="submit" id="qaSubmitBtn" class="btn btn-primary">بپرس</button>
+            </form>
+
+            <div id="qaResponse" class="qa-response empty-qa">
+              <div class="qa-placeholder">یک چیپ انتخاب کنید یا سوال مدیریتی بپرسید.</div>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <!-- =====================================================
+           VIEW 3: IRAN SHIPMENTS & MAP (مرسولات سراسر ایران)
+           ===================================================== -->
+      <section id="view-shipments" class="view-section" aria-label="مرسولات سراسر ایران">
+        <div class="kpi-strip kpi-strip-5" id="shipmentsKpiStrip"></div>
+
+        <div class="shipments-top-grid">
+          <article class="card map-card">
+            <div class="card-header wrap-header">
+              <h2>نقشه جغرافیایی مرسولات (۳۱ استان)</h2>
+              <div class="inline-actions">
+                <span id="selectedProvincePill" class="tag tag-indigo hidden">همه استان‌ها</span>
+                <button type="button" id="clearProvinceBtn" class="btn btn-secondary btn-xs hidden">همه استان‌ها</button>
+              </div>
+            </div>
+
+            <div class="map-legend">
+              <span class="legend-item"><i class="map-dot dot-hub"></i>تهران (هاب)</span>
+              <span class="legend-item"><i class="map-dot dot-ok"></i>عادی</span>
+              <span class="legend-item"><i class="map-dot dot-warn"></i>هشدار</span>
+              <span class="legend-item"><i class="map-dot dot-crit"></i>بحرانی</span>
+            </div>
+
+            <div class="svg-chart-wrap iran-map-wrap" id="iranMapWrap">
+              <div id="iranMapHost" class="svg-chart-host"></div>
+              <div id="mapTooltip" class="chart-tooltip hidden" role="status"></div>
+            </div>
+          </article>
+
+          <div class="diagnosis-col">
+            <article class="card">
+              <div class="card-header">
+                <h2 id="diagnosisPanelTitle">گلوگاه‌های ارسال</h2>
+                <span class="tag tag-rose">عیب‌یابی</span>
+              </div>
+              <div id="bottleneckDiagnosisHost" class="diagnosis-list"></div>
+            </article>
+
+            <article class="card">
+              <div class="card-header">
+                <h2>شرکت‌های حمل</h2>
+              </div>
+              <div id="carrierStatsHost" class="carrier-stats-list"></div>
+            </article>
+          </div>
+        </div>
+
+        <article class="card">
+          <div class="card-header wrap-header">
+            <h2>لیست مرسولات</h2>
+            <button type="button" id="addShipmentShortcutBtn" class="btn btn-primary btn-sm">+ ثبت بار جدید</button>
+          </div>
+
+          <div class="table-toolbar">
+            <select id="shipFilterProvince" class="select-input">
+              <option value="all">همه استان‌ها</option>
+            </select>
+            <select id="shipFilterStatus" class="select-input">
+              <option value="all">همه وضعیت‌ها</option>
+              <option value="delayed">تأخیر خورده</option>
+              <option value="issue">دارای مشکل</option>
+              <option value="returned">مرجوعی</option>
+              <option value="in_transit">در مسیر</option>
+              <option value="delivered">تحویل شده</option>
+            </select>
+            <select id="shipFilterCarrier" class="select-input">
+              <option value="all">همه شرکت‌ها</option>
+            </select>
+            <span id="shipTableCount" class="muted-small">۰ مرسوله</span>
+          </div>
+
+          <div class="table-responsive">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>کد پیگیری</th>
+                  <th>مقصد</th>
+                  <th>شرکت / مشخصات بار</th>
+                  <th>مشتری و کالا</th>
+                  <th>ارزش / کرایه</th>
+                  <th>وضعیت</th>
+                  <th>عملیات</th>
+                </tr>
+              </thead>
+              <tbody id="shipmentsTableBody"></tbody>
+            </table>
+          </div>
+        </article>
+      </section>
+
+      <!-- =====================================================
+           VIEW 4: INTERACTIVE ENTRY STUDIO (ثبت و ورود اطلاعات)
+           ===================================================== -->
+      <section id="view-entry" class="view-section" aria-label="ثبت و ورود اطلاعات">
+        <!-- Focused Mode Tabs -->
+        <div class="studio-tabs" id="entryModeTabs" role="tablist">
+          <button type="button" class="studio-tab active" data-entry-tab="cargo">🚚 ثبت بار و مرسوله</button>
+          <button type="button" class="studio-tab" data-entry-tab="invoice">🧾 فاکتور / مرجوعی</button>
+          <button type="button" class="studio-tab" data-entry-tab="check">💳 چک / نقدینگی</button>
+          <button type="button" class="studio-tab" data-entry-tab="inventory">📦 موجودی انبار</button>
+          <button type="button" class="studio-tab" data-entry-tab="tools">⚡ اکسل و تست سریع</button>
+        </div>
+
+        <div class="studio-layout">
+          <!-- Right Column: Active Focused Form Panel -->
+          <div class="studio-form-col">
+
+            <!-- TAB 1: CARGO / SHIPMENT (DEFAULT) -->
+            <article id="entry-panel-cargo" class="card entry-panel active">
+              <div class="card-header">
+                <h2>🚚 ثبت بار و مرسوله (همه ۳۱ استان)</h2>
+                <span class="tag tag-indigo">کنترل کامل</span>
+              </div>
+
+              <form id="shipmentEntryForm" class="entry-form">
+                <!-- Quick Cargo Presets -->
+                <div class="form-group">
+                  <label>انتخاب سریع شرح بار یا تایپ دلخواه</label>
+                  <div class="preset-chips" id="cargoPresetChips">
+                    <button type="button" class="preset-chip" data-cargo="هدفون بلوتوثی مدل X-Pro" data-weight="1.4" data-val="12800000" data-pack="ضدضربه">هدفون X-Pro</button>
+                    <button type="button" class="preset-chip" data-cargo="پاوربانک ۲۰ هزار فست‌شارژ" data-weight="3.2" data-val="16500000" data-pack="استاندارد">پاوربانک ۲۰ هزار</button>
+                    <button type="button" class="preset-chip" data-cargo="کارتن عمده لوازم جانبی" data-weight="18" data-val="34000000" data-pack="استاندارد">کارتن عمده (۱۸ کیلو)</button>
+                    <button type="button" class="preset-chip" data-cargo="مانیتور گیمینگ ۲۷ اینچ" data-weight="9.5" data-val="29500000" data-pack="شکستنی">مانیتور شکستنی</button>
+                    <button type="button" class="preset-chip" data-cargo="پک ویژه تجهیزات VIP" data-weight="2.5" data-val="45000000" data-pack="ضدضربه">پک VIP</button>
+                  </div>
+                </div>
+
+                <!-- Destination (All 31 Provinces + Custom City) -->
+                <div class="form-row-2">
+                  <div class="form-group">
+                    <label for="shipProvince">استان مقصد (۳۱ استان)</label>
+                    <select id="shipProvince" class="select-input" required></select>
+                  </div>
+                  <div class="form-group">
+                    <label for="shipCity">شهر مقصد (دلخواه)</label>
+                    <input type="text" id="shipCity" class="text-input" placeholder="نام شهر..." required>
+                  </div>
+                </div>
+
+                <!-- Customer & Cargo Name -->
+                <div class="form-row-2">
+                  <div class="form-group">
+                    <label for="shipCustomer">گیرنده / مشتری</label>
+                    <input type="text" id="shipCustomer" class="text-input" placeholder="مثلاً: فروشگاه نگین زنجان" required>
+                  </div>
+                  <div class="form-group">
+                    <label for="shipProduct">شرح بار / کالا</label>
+                    <input type="text" id="shipProduct" class="text-input" placeholder="شرح دقیق بار..." required>
+                  </div>
+                </div>
+
+                <!-- Carrier Pill Selector + Custom Other -->
+                <div class="form-group">
+                  <label>شرکت حمل‌ونقل</label>
+                  <div class="pill-selector" id="shipCarrierPills">
+                    <button type="button" class="choice-pill active" data-val="تیپاکس">تیپاکس</button>
+                    <button type="button" class="choice-pill" data-val="پست پیشتاز">پست پیشتاز</button>
+                    <button type="button" class="choice-pill" data-val="چاپار">چاپار</button>
+                    <button type="button" class="choice-pill" data-val="باربری">باربری</button>
+                    <button type="button" class="choice-pill" data-val="__other__">سایر...</button>
+                  </div>
+                  <input type="text" id="shipCarrierCustom" class="text-input hidden" placeholder="نام شرکت حمل دلخواه را وارد کنید...">
+                </div>
+
+                <!-- Packaging & Priority Pills -->
+                <div class="form-row-2">
+                  <div class="form-group">
+                    <label>نوع بسته‌بندی</label>
+                    <div class="pill-selector" id="shipPackagingPills">
+                      <button type="button" class="choice-pill active" data-val="استاندارد">استاندارد</button>
+                      <button type="button" class="choice-pill" data-val="ضدضربه">ضدضربه</button>
+                      <button type="button" class="choice-pill" data-val="شکستنی">شکستنی</button>
+                      <button type="button" class="choice-pill" data-val="یخچالی">یخچالی</button>
+                    </div>
+                  </div>
+                  <div class="form-group">
+                    <label>اولویت ارسال</label>
+                    <div class="pill-selector" id="shipPriorityPills">
+                      <button type="button" class="choice-pill active" data-val="عادی">عادی</button>
+                      <button type="button" class="choice-pill" data-val="فوری">فوری</button>
+                      <button type="button" class="choice-pill" data-val="ویژه">ویژه</button>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Status Pills -->
+                <div class="form-group">
+                  <label>وضعیت فعلی مرسوله</label>
+                  <div class="pill-selector" id="shipStatusPills">
+                    <button type="button" class="choice-pill active" data-val="in_transit">در مسیر</button>
+                    <button type="button" class="choice-pill" data-val="delayed">تأخیر خورده</button>
+                    <button type="button" class="choice-pill" data-val="issue">دارای مشکل</button>
+                    <button type="button" class="choice-pill" data-val="delivered">تحویل شده</button>
+                    <button type="button" class="choice-pill" data-val="returned">مرجوعی</button>
+                  </div>
+                </div>
+
+                <!-- Fine-grained numeric specs -->
+                <div class="form-row-3">
+                  <div class="form-group">
+                    <label for="shipWeight">وزن (کیلوگرم)</label>
+                    <div class="stepper-input">
+                      <button type="button" class="step-btn" data-step-target="shipWeight" data-step="-0.5">−</button>
+                      <input type="number" id="shipWeight" class="text-input" min="0.1" step="0.5" value="2.5" required>
+                      <button type="button" class="step-btn" data-step-target="shipWeight" data-step="0.5">+</button>
+                    </div>
+                  </div>
+                  <div class="form-group">
+                    <label for="shipPackages">تعداد بسته</label>
+                    <div class="stepper-input">
+                      <button type="button" class="step-btn" data-step-target="shipPackages" data-step="-1">−</button>
+                      <input type="number" id="shipPackages" class="text-input" min="1" step="1" value="1" required>
+                      <button type="button" class="step-btn" data-step-target="shipPackages" data-step="1">+</button>
+                    </div>
+                  </div>
+                  <div class="form-group">
+                    <label for="shipValue">ارزش بار (تومان)</label>
+                    <input type="number" id="shipValue" class="text-input" min="10000" step="100000" value="14500000" required>
+                  </div>
+                </div>
+
+                <div class="form-row-3">
+                  <div class="form-group">
+                    <label for="shipCost">هزینه ارسال (تومان)</label>
+                    <input type="number" id="shipCost" class="text-input" min="0" step="10000" value="210000">
+                  </div>
+                  <div class="form-group">
+                    <label for="shipEta">مهلت تحویل (روز)</label>
+                    <div class="stepper-input">
+                      <button type="button" class="step-btn" data-step-target="shipEta" data-step="-1">−</button>
+                      <input type="number" id="shipEta" class="text-input" min="1" max="30" value="2">
+                      <button type="button" class="step-btn" data-step-target="shipEta" data-step="1">+</button>
+                    </div>
+                  </div>
+                  <div class="form-group">
+                    <label for="shipElapsed">سپری‌شده (روز)</label>
+                    <div class="stepper-input">
+                      <button type="button" class="step-btn" data-step-target="shipElapsed" data-step="-1">−</button>
+                      <input type="number" id="shipElapsed" class="text-input" min="0" max="60" value="1">
+                      <button type="button" class="step-btn" data-step-target="shipElapsed" data-step="1">+</button>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Optional Receiver & Issue Details -->
+                <details class="review-details extra-fields-details">
+                  <summary>اطلاعات تکمیلی گیرنده و عارضه (کدپستی، تلفن، یادداشت) ▾</summary>
+                  <div class="details-body">
+                    <div class="form-row-2">
+                      <div class="form-group">
+                        <label for="shipPostalCode">کدپستی ۱۰ رقمی</label>
+                        <input type="text" id="shipPostalCode" class="text-input" maxlength="12" placeholder="مثلاً: 4513612345">
+                      </div>
+                      <div class="form-group">
+                        <label for="shipReceiverPhone">تلفن گیرنده</label>
+                        <input type="text" id="shipReceiverPhone" class="text-input" placeholder="0912...">
+                      </div>
+                    </div>
+                    <div class="form-group" style="margin-top:8px;">
+                      <label for="shipIssueNote">شرح مشکل / یادداشت</label>
+                      <input type="text" id="shipIssueNote" class="text-input" placeholder="اختیاری...">
+                    </div>
+                  </div>
+                </details>
+
+                <div class="form-actions">
+                  <button type="submit" class="btn btn-primary">تأیید و ثبت نهایی بار</button>
+                </div>
+              </form>
+            </article>
+
+            <!-- TAB 2: INVOICE / RETURN -->
+            <article id="entry-panel-invoice" class="card entry-panel">
+              <div class="card-header">
+                <h2>🧾 ثبت فاکتور فروش / مرجوعی</h2>
+              </div>
+              <form id="invoiceEntryForm" class="entry-form">
+                <div class="form-row-2">
+                  <div class="form-group">
+                    <label for="invCustomerSelect">مشتری</label>
+                    <select id="invCustomerSelect" class="select-input" required></select>
+                  </div>
+                  <div class="form-group">
+                    <label for="invProductSelect">کالا</label>
+                    <select id="invProductSelect" class="select-input" required></select>
+                  </div>
+                </div>
+                <div class="form-row-3">
+                  <div class="form-group">
+                    <label for="invQty">تعداد</label>
+                    <input type="number" id="invQty" class="text-input" min="1" value="2" required>
+                  </div>
+                  <div class="form-group">
+                    <label for="invUnitPrice">قیمت واحد (تومان)</label>
+                    <input type="number" id="invUnitPrice" class="text-input" min="1000" step="10000" value="1850000" required>
+                  </div>
+                  <div class="form-group">
+                    <label for="invStatus">وضعیت</label>
+                    <select id="invStatus" class="select-input">
+                      <option value="paid">پرداخت‌شده</option>
+                      <option value="unpaid">نسیه</option>
+                      <option value="returned">مرجوعی</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="form-group hidden" id="invReturnReasonGroup">
+                  <label for="invReturnReason">دلیل مرجوعی</label>
+                  <input type="text" id="invReturnReason" class="text-input" placeholder="مثلاً: خرابی کابل شارژ داخل جعبه">
+                </div>
+                <div class="form-actions">
+                  <button type="submit" class="btn btn-primary">تأیید و ثبت نهایی فاکتور</button>
+                </div>
+              </form>
+            </article>
+
+            <!-- TAB 3: CHECK / CASH -->
+            <article id="entry-panel-check" class="card entry-panel">
+              <div class="card-header">
+                <h2>💳 ثبت چک / تعدیل نقدینگی</h2>
+              </div>
+              <form id="checkEntryForm" class="entry-form">
+                <div class="form-row-2">
+                  <div class="form-group">
+                    <label for="chkType">نوع تراکنش</label>
+                    <select id="chkType" class="select-input">
+                      <option value="payable_check">چک پرداختی</option>
+                      <option value="receivable_check">چک دریافتی</option>
+                      <option value="bank_adjustment">تعدیل موجودی بانک</option>
+                    </select>
+                  </div>
+                  <div class="form-group">
+                    <label for="chkAmount">مبلغ (تومان)</label>
+                    <input type="number" id="chkAmount" class="text-input" step="1000000" value="45000000" required>
+                  </div>
+                </div>
+                <div class="form-row-2">
+                  <div class="form-group">
+                    <label for="chkDueDays">سررسید (روز دیگر)</label>
+                    <input type="number" id="chkDueDays" class="text-input" min="0" max="180" value="3">
+                  </div>
+                  <div class="form-group">
+                    <label for="chkCounterparty">طرف حساب</label>
+                    <input type="text" id="chkCounterparty" class="text-input" placeholder="مثلاً: شرکت پخش رایا" required>
+                  </div>
+                </div>
+                <div class="form-actions">
+                  <button type="submit" class="btn btn-primary">تأیید و ثبت تراکنش</button>
+                </div>
+              </form>
+            </article>
+
+            <!-- TAB 4: INVENTORY -->
+            <article id="entry-panel-inventory" class="card entry-panel">
+              <div class="card-header">
+                <h2>📦 تغییر یا افزودن کالا</h2>
+                <div class="mini-mode-switch">
+                  <button type="button" class="mode-pill active" data-inv-mode="existing">کالای موجود</button>
+                  <button type="button" class="mode-pill" data-inv-mode="new">کالای جدید</button>
+                </div>
+              </div>
+              <form id="inventoryEntryForm" class="entry-form">
+                <div id="invExistingFields">
+                  <div class="form-row-2">
+                    <div class="form-group">
+                      <label for="invExistingSelect">انتخاب کالا</label>
+                      <select id="invExistingSelect" class="select-input"></select>
+                    </div>
+                    <div class="form-group">
+                      <label for="invStockDelta">تغییر موجودی (+ / −)</label>
+                      <input type="number" id="invStockDelta" class="text-input" value="15">
+                    </div>
+                  </div>
+                </div>
+                <div id="invNewFields" class="hidden">
+                  <div class="form-row-2">
+                    <div class="form-group">
+                      <label for="invNewName">نام کالا</label>
+                      <input type="text" id="invNewName" class="text-input" placeholder="مثلاً: ساعت هوشمند سری ۹">
+                    </div>
+                    <div class="form-group">
+                      <label for="invNewCategory">دسته‌بندی</label>
+                      <input type="text" id="invNewCategory" class="text-input" value="لوازم جانبی">
+                    </div>
+                  </div>
+                  <div class="form-row-3">
+                    <div class="form-group">
+                      <label for="invNewQty">موجودی اولیه</label>
+                      <input type="number" id="invNewQty" class="text-input" min="0" value="25">
+                    </div>
+                    <div class="form-group">
+                      <label for="invNewLead">زمان تأمین (روز)</label>
+                      <input type="number" id="invNewLead" class="text-input" min="1" value="4">
+                    </div>
+                    <div class="form-group">
+                      <label for="invNewSupplier">تأمین‌کننده</label>
+                      <input type="text" id="invNewSupplier" class="text-input" value="پخش دیجیتال پارس">
+                    </div>
+                  </div>
+                </div>
+                <div class="form-actions">
+                  <button type="submit" class="btn btn-emerald">تأیید و ذخیره انبار</button>
+                </div>
+              </form>
+            </article>
+
+            <!-- TAB 5: EXCEL / CSV & QUICK TEST -->
+            <article id="entry-panel-tools" class="card entry-panel">
+              <div class="card-header">
+                <h2>⚡ اکسل (CSV) و تست سریع</h2>
+                <button type="button" id="resetDemoBtn" class="btn btn-outline-danger btn-xs">بازنشانی دمو</button>
+              </div>
+              <div class="sim-block">
+                <div class="sim-label">تزریق فوری سناریوی بحران:</div>
+                <div class="sim-buttons">
+                  <button type="button" class="btn-sim sim-rose" data-event="returns_spike"><span>⚡</span><span>۵ مرجوعی جدید</span></button>
+                  <button type="button" class="btn-sim sim-amber" data-event="stock_drain"><span>⚡</span><span>افت شدید موجودی</span></button>
+                  <button type="button" class="btn-sim sim-indigo" data-event="new_payable_check"><span>⚡</span><span>چک پرداختی نزدیک</span></button>
+                </div>
+              </div>
+              <div class="csv-block no-border">
+                <div class="sim-label">آپلود فایل CSV فاکتورها:</div>
+                <div class="csv-controls">
+                  <label class="file-picker" for="csvFileInput">
+                    <input type="file" id="csvFileInput" accept=".csv,text/csv">
+                    <span id="csvFileName">انتخاب فایل CSV...</span>
+                  </label>
+                  <button type="button" id="uploadCsvBtn" class="btn btn-primary btn-sm">بارگذاری</button>
+                  <a href="/api/sample-csv" download class="btn btn-secondary btn-sm">فایل نمونه</a>
+                </div>
+              </div>
+            </article>
+          </div>
+
+          <!-- Left Column: Live Review-First Impact Preview + Event Log -->
+          <div class="studio-preview-col">
+            <article class="card preview-card sticky-side-card">
+              <div class="card-header">
+                <h2>پیش‌نمایش زنده و ارزیابی ریسک</h2>
+                <span id="previewStatusTag" class="tag tag-emerald">آماده ثبت</span>
+              </div>
+              <div id="liveEntryPreview" class="live-preview-body"></div>
+
+              <div class="preview-log-divider"></div>
+              <div class="event-log-header">
+                <span>رخدادهای ثبت‌شده</span>
+                <span id="eventLogCount" class="muted-small">۰</span>
+              </div>
+              <ul id="eventLogList" class="event-log-list compact-log"></ul>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- =====================================================
+           VIEW 5: FINANCE & CHECKS (مالی و چک‌ها)
+           ===================================================== -->
+      <section id="view-finance" class="view-section" aria-label="مالی و چک‌ها">
+        <div class="kpi-strip kpi-strip-4" id="financeKpiStrip"></div>
+
+        <div class="finance-tables-stack">
+          <article class="card">
+            <div class="card-header wrap-header">
+              <h2>دفتر چک‌ها و نقدینگی</h2>
+              <button type="button" class="btn btn-primary btn-sm" id="gotoCheckEntryBtn">+ ثبت چک</button>
+            </div>
+            <div class="table-responsive">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>شناسه</th>
+                    <th>نوع</th>
+                    <th>طرف حساب</th>
+                    <th>مبلغ</th>
+                    <th>سررسید</th>
+                    <th>مانده</th>
+                    <th>وضعیت</th>
+                    <th>عملیات</th>
+                  </tr>
+                </thead>
+                <tbody id="checksTableBody"></tbody>
+              </table>
+            </div>
+          </article>
+
+          <article class="card">
+            <div class="card-header wrap-header">
+              <h2>مطالبات سررسیدگذشته</h2>
+            </div>
+            <div class="table-responsive">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>فاکتور</th>
+                    <th>مشتری</th>
+                    <th>کالا</th>
+                    <th>مبلغ</th>
+                    <th>سررسید</th>
+                    <th>تأخیر</th>
+                    <th>عملیات</th>
+                  </tr>
+                </thead>
+                <tbody id="overdueTableBody"></tbody>
+              </table>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <!-- =====================================================
+           VIEW 6: INVENTORY & SALES (انبار و فروش)
+           ===================================================== -->
+      <section id="view-inventory" class="view-section" aria-label="انبار و فروش">
+        <div class="kpi-strip kpi-strip-4" id="inventoryKpiStrip"></div>
+
+        <article class="card">
+          <div class="card-header wrap-header">
+            <h2>موجودی زنده انبار</h2>
+            <button type="button" class="btn btn-primary btn-sm" id="gotoInvEntryBtn">+ کالای جدید</button>
+          </div>
+          <div class="table-responsive">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>کالا</th>
+                  <th>موجودی</th>
+                  <th>پوشش</th>
+                  <th>تأمین</th>
+                  <th>وضعیت</th>
+                  <th>ویرایش سریع / دلخواه</th>
+                </tr>
+              </thead>
+              <tbody id="inventoryTableBody"></tbody>
+            </table>
+          </div>
+        </article>
+      </section>
+
+      <!-- =====================================================
+           VIEW 7: ACTIONS & FOLLOW-UPS (اقدامات و پیگیری‌ها)
+           ===================================================== -->
+      <section id="view-actions" class="view-section" aria-label="اقدامات و پیگیری‌ها">
+        <article class="card">
+          <div class="card-header wrap-header">
+            <h2>صف اقدامات امروز</h2>
+            <span id="actionsProgressBadge" class="tag tag-sky">۰ از ۰</span>
+          </div>
+
+          <div class="filter-pills" id="actionDeptFilters">
+            <button type="button" class="filter-pill active" data-act-dept="all">همه</button>
+            <button type="button" class="filter-pill" data-act-dept="finance">مالی</button>
+            <button type="button" class="filter-pill" data-act-dept="inventory">انبار</button>
+            <button type="button" class="filter-pill" data-act-dept="logistics">لجستیک</button>
+            <button type="button" class="filter-pill" data-act-dept="sales">فروش</button>
+            <button type="button" class="filter-pill" data-act-dept="customers">مشتریان</button>
+          </div>
+
+          <div id="actionsList" class="actions-list"></div>
+        </article>
+      </section>
+    </main>
+  </div>
+
+  <!-- Action Draft & Execution Modal -->
+  <div id="actionModalBackdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <div>
+          <div class="modal-meta-row">
+            <span id="modalPriorityBadge" class="priority-badge p0">P0</span>
+            <span id="modalDepartmentBadge" class="tag tag-slate">مالی</span>
+            <span id="modalAssigneeBadge" class="tag tag-navy">مسئول: ...</span>
+          </div>
+          <h3 id="modalTitle" class="modal-title">پیش‌نویس اقدام</h3>
+        </div>
+        <button type="button" id="modalCloseBtn" class="modal-close" aria-label="بستن">✕</button>
+      </div>
+      <div class="modal-body">
+        <p id="modalWhy" class="modal-why"></p>
+        <div class="modal-impact-row">
+          <span>اثر مالی:</span>
+          <strong id="modalImpact">—</strong>
+        </div>
+        <div class="form-group">
+          <div class="form-label-row">
+            <label for="modalDraftContent" id="modalDraftTitle">پیش‌نویس آماده</label>
+            <button type="button" id="copyDraftBtn" class="btn btn-secondary btn-xs">کپی متن</button>
+          </div>
+          <textarea id="modalDraftContent" class="draft-textarea" rows="5"></textarea>
+        </div>
+        <div class="form-group">
+          <label for="modalNoteInput">یادداشت مدیر (اختیاری)</label>
+          <input type="text" id="modalNoteInput" class="text-input" placeholder="یادداشت پیگیری...">
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="modalCancelBtn" class="btn btn-secondary">انصراف</button>
+        <button type="button" id="modalExecuteBtn" class="btn btn-emerald">تأیید و ثبت اجرا</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Full Fine-Grained Cargo Edit Modal (17 fields) -->
+  <div id="shipmentModalBackdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="shipModalTitle">
+    <div class="modal-dialog modal-lg">
+      <div class="modal-header">
+        <div>
+          <div class="modal-meta-row">
+            <span id="shipModalCode" class="tag tag-navy">TRK-000</span>
+            <span id="shipModalRoute" class="tag tag-slate">تهران ← ...</span>
+          </div>
+          <h3 id="shipModalTitle" class="modal-title">ویرایش کامل جزئیات بار و مرسوله</h3>
+        </div>
+        <button type="button" id="shipModalCloseBtn" class="modal-close" aria-label="بستن">✕</button>
+      </div>
+      <div class="modal-body modal-scroll-body">
+        <div class="form-row-3">
+          <div class="form-group">
+            <label for="shipEditProvince">استان مقصد</label>
+            <select id="shipEditProvince" class="select-input"></select>
+          </div>
+          <div class="form-group">
+            <label for="shipEditCity">شهر مقصد</label>
+            <input type="text" id="shipEditCity" class="text-input">
+          </div>
+          <div class="form-group">
+            <label for="shipEditCarrier">شرکت حمل</label>
+            <input type="text" id="shipEditCarrier" list="carrierDatalist" class="text-input">
+            <datalist id="carrierDatalist">
+              <option value="تیپاکس"></option>
+              <option value="پست پیشتاز"></option>
+              <option value="چاپار"></option>
+              <option value="باربری"></option>
+            </datalist>
+          </div>
+        </div>
+
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="shipEditCustomer">مشتری / گیرنده</label>
+            <input type="text" id="shipEditCustomer" class="text-input">
+          </div>
+          <div class="form-group">
+            <label for="shipEditProduct">شرح بار / کالا</label>
+            <input type="text" id="shipEditProduct" class="text-input">
+          </div>
+        </div>
+
+        <div class="form-row-4">
+          <div class="form-group">
+            <label for="shipEditWeight">وزن (کیلوگرم)</label>
+            <input type="number" id="shipEditWeight" class="text-input" min="0.1" step="0.5">
+          </div>
+          <div class="form-group">
+            <label for="shipEditPackages">تعداد بسته</label>
+            <input type="number" id="shipEditPackages" class="text-input" min="1" step="1">
+          </div>
+          <div class="form-group">
+            <label for="shipEditPackaging">بسته‌بندی</label>
+            <select id="shipEditPackaging" class="select-input">
+              <option value="استاندارد">استاندارد</option>
+              <option value="ضدضربه">ضدضربه</option>
+              <option value="شکستنی">شکستنی</option>
+              <option value="یخچالی">یخچالی</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="shipEditPriority">اولویت</label>
+            <select id="shipEditPriority" class="select-input">
+              <option value="عادی">عادی</option>
+              <option value="فوری">فوری</option>
+              <option value="ویژه">ویژه</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-row-4">
+          <div class="form-group">
+            <label for="shipEditValue">ارزش (تومان)</label>
+            <input type="number" id="shipEditValue" class="text-input" min="0" step="100000">
+          </div>
+          <div class="form-group">
+            <label for="shipEditCost">هزینه ارسال</label>
+            <input type="number" id="shipEditCost" class="text-input" min="0" step="10000">
+          </div>
+          <div class="form-group">
+            <label for="shipEditEta">مهلت (روز)</label>
+            <input type="number" id="shipEditEta" class="text-input" min="1" max="30">
+          </div>
+          <div class="form-group">
+            <label for="shipEditElapsed">سپری‌شده (روز)</label>
+            <input type="number" id="shipEditElapsed" class="text-input" min="0" max="60">
+          </div>
+        </div>
+
+        <div class="form-row-3">
+          <div class="form-group">
+            <label for="shipEditStatus">وضعیت</label>
+            <select id="shipEditStatus" class="select-input">
+              <option value="delivered">تحویل شده</option>
+              <option value="in_transit">در مسیر</option>
+              <option value="delayed">تأخیر خورده</option>
+              <option value="issue">دارای مشکل</option>
+              <option value="returned">مرجوعی</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="shipEditPostal">کدپستی ۱۰ رقمی</label>
+            <input type="text" id="shipEditPostal" class="text-input" maxlength="12">
+          </div>
+          <div class="form-group">
+            <label for="shipEditPhone">تلفن گیرنده</label>
+            <input type="text" id="shipEditPhone" class="text-input">
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="shipEditNote">توضیح وضعیت / عارضه</label>
+          <input type="text" id="shipEditNote" class="text-input" placeholder="توضیح مشکل یا تغییر مسیر...">
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="shipModalCancelBtn" class="btn btn-secondary">انصراف</button>
+        <button type="button" id="shipModalSaveBtn" class="btn btn-primary">ذخیره تغییرات بار</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Stacked Toast & Proactive Problem Notification Container -->
+  <div id="toastContainer" class="toast-container" aria-live="polite"></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

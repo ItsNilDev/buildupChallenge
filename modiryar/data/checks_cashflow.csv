@@ -1,0 +1,8 @@
+id,type,amount,due_date,counterparty,status
+CF-001,bank_balance,120000000,2026-12-31,حساب جاری بانک ملت,active
+CF-002,payable_check,180000000,2027-01-03,تأمین‌کننده پارس‌تک,pending
+CF-003,payable_check,45000000,2027-01-12,پخش صوتی‌گستر,pending
+CF-004,payable_check,32000000,2027-01-18,بازرگانی کیان دیجیتال,pending
+CF-005,receivable_check,35000000,2027-01-06,فروشگاه موبایل پارس (عمده),pending
+CF-006,receivable_check,50000000,2027-01-14,پخش لوازم جانبی نگین,pending
+CF-007,payable_check,65000000,2026-12-22,پخش آترین همراه,cleared
