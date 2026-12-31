@@ -63,7 +63,7 @@ def init_db() -> None:
             """
         )
 
-        # NabzModir AI core tables
+        # ModirYar AI core tables
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS app_state (

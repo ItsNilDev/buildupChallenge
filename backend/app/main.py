@@ -52,8 +52,8 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(
-    title="NabzModir AI — Executive Command Center API",
-    version="2.0.0",
+    title="ModirYar AI (مدیریار) — Executive Command Center API",
+    version="2.1.0",
     lifespan=lifespan,
 )
 
@@ -150,6 +150,7 @@ class AnalystChatRequest(BaseModel):
     workspace_id: str | None = None
     message: str = Field(..., min_length=1, max_length=4000)
     kpi_key: str | None = None
+    model: str | None = None
 
 
 class CreateReportRequest(BaseModel):
@@ -184,7 +185,7 @@ async def health() -> dict[str, Any]:
     ws = db.get_workspace()
     return {
         "status": "ok",
-        "app": "NabzModir AI",
+        "app": "ModirYar AI",
         "mode": "live" if settings.is_live_ai else "mock",
         "ai_base_url": settings.AI_BASE_URL,
         "ai_model": settings.AI_MODEL,
@@ -244,7 +245,7 @@ async def get_overview(workspace_id: str | None = Query(default=None)) -> dict[s
         "today_jalali": today_jalali_str(),
         "ai_status": {
             "mode": "live" if settings.is_live_ai else "mock",
-            "model": settings.AI_MODEL if settings.is_live_ai else "offline-smart-engine",
+            "model": settings.AI_MODEL,
             "has_api_key": bool(settings.AI_API_KEY),
             "privacy_masking": ws["privacy_masking"],
         },
@@ -641,10 +642,11 @@ async def delete_analyst_history(workspace_id: str | None = Query(default=None))
 @app.post("/api/analyst/chat")
 async def analyst_chat(req: AnalystChatRequest) -> dict[str, Any]:
     ws = _resolve_workspace(req.workspace_id)
-    evaluation, _, notes = _eval_current(ws)
+    evaluation, actions, notes = _eval_current(ws)
     correlations = correlate_messages_with_metrics(
         notes, evaluation["metrics"], ws.get("team_members", [])
     )
+    prior_history = db.list_analyst_messages(ws["id"], limit=12)
 
     db.save_analyst_message(ws["id"], "user", req.message, {"kpi_key": req.kpi_key})
     result = await orchestrator.answer_analyst_question(
@@ -654,6 +656,9 @@ async def analyst_chat(req: AnalystChatRequest) -> dict[str, Any]:
         correlations=correlations,
         message=req.message,
         kpi_key=req.kpi_key,
+        actions=actions,
+        history=prior_history,
+        model_override=req.model,
     )
     db.save_analyst_message(
         ws["id"],
@@ -662,8 +667,11 @@ async def analyst_chat(req: AnalystChatRequest) -> dict[str, Any]:
         {
             "key_numbers": result["key_numbers"],
             "evidence_badges": result["evidence_badges"],
+            "follow_up_questions": result.get("follow_up_questions", []),
             "proposed_action": result["proposed_action"],
             "mode": result["mode"],
+            "model": result.get("model"),
+            "privacy_masked": result.get("privacy_masked", True),
         },
     )
     return result

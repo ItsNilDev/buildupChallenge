@@ -29,7 +29,7 @@ export default function App() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [theme, setTheme] = useState(() => {
     if (typeof window === 'undefined') return 'dark'
-    return window.localStorage.getItem('nabzmodir-theme') || 'dark'
+    return window.localStorage.getItem('modiryar-theme') || 'dark'
   })
 
   const [workspaces, setWorkspaces] = useState([])
@@ -66,7 +66,7 @@ export default function App() {
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme)
     try {
-      window.localStorage.setItem('nabzmodir-theme', theme)
+      window.localStorage.setItem('modiryar-theme', theme)
     } catch {
       // ignore
     }
@@ -147,7 +147,7 @@ export default function App() {
       })
       await loadWorkspaceData(activeWorkspaceId)
       notify(
-        `بحران تستی ثبت شد! امتیاز سلامت به ${toFaDigits(res.health?.score ?? '')} رسید و اقدام فوری ساخته شد.`,
+        'بحران تستی ثبت شد و اقدام فوری جدید به صف اضافه گردید.',
         'warning'
       )
     } catch (err) {
@@ -168,19 +168,11 @@ export default function App() {
   }
 
   async function handleUpdateAction(actionId, patch) {
-    const prevScore = overview?.health?.score
     try {
-      const res = await api.updateAction(actionId, patch)
+      await api.updateAction(actionId, patch)
       await loadWorkspaceData(activeWorkspaceId)
       if (patch.status === 'DONE') {
-        const nextScore = res.health?.score
-        const delta = prevScore !== undefined && nextScore !== undefined ? nextScore - prevScore : 4
-        notify(
-          delta > 0
-            ? `اقدام تکمیل شد! امتیاز سلامت کسب‌وکار +${toFaDigits(delta)} امتیاز بالا رفت.`
-            : 'اقدام با موفقیت تکمیل شد.',
-          'success'
-        )
+        notify('اقدام با موفقیت تکمیل شد و از صف باز خارج گردید.', 'success')
       } else if (patch.status === 'APPROVED') {
         notify('اقدام تأیید شد و در صف اجرا قرار گرفت.', 'success')
       }
@@ -420,10 +412,12 @@ export default function App() {
         onNotify={notify}
       />
 
-      {/* Global Contextual Analyst Drawer (Click-to-Ask "چرا؟" + Persian Voice fa-IR) */}
+      {/* Global Contextual Analyst Drawer (Click-to-Ask "چرا؟" + Persian Voice fa-IR + Fast Model) */}
       <AnalystDrawer
         open={analystOpen}
         workspaceId={activeWorkspaceId}
+        overview={overview}
+        aiStatus={overview?.ai_status}
         focusedKpi={analystFocusedKpi}
         onClearFocus={() => setAnalystFocusedKpi(null)}
         messages={analystMessages}

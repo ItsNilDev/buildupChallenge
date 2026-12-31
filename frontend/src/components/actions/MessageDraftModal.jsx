@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import { Check, Copy, MessageSquare, Send, User, X } from 'lucide-react'
+import { Check, Copy, MessageSquare, User, X } from 'lucide-react'
 import { copyToClipboard } from '../../utils/format'
 
 const TONES = [
@@ -8,12 +8,10 @@ const TONES = [
   { id: 'firm', label: 'قاطع و اضطراری', desc: 'شفاف، کوتاه و زمان‌دار برای شرایط بحرانی' },
 ]
 
-const CHANNELS = ['بله', 'ایتا', 'تلگرام', 'واتساپ']
-
 export default function MessageDraftModal({ action, onClose, onNotify }) {
   const [tone, setTone] = useState('friendly')
   const [text, setText] = useState('')
-  const [copiedChannel, setCopiedChannel] = useState('')
+  const [copied, setCopied] = useState(false)
 
   useEffect(() => {
     if (!action) return
@@ -28,11 +26,11 @@ export default function MessageDraftModal({ action, onClose, onNotify }) {
 
   if (!action) return null
 
-  async function handleCopy(channelLabel) {
+  async function handleCopy() {
     await copyToClipboard(text)
-    setCopiedChannel(channelLabel)
-    onNotify?.(`پیش‌نویس پیام (${TONES.find((t) => t.id === tone)?.label}) برای ${channelLabel} کپی شد.`, 'success')
-    setTimeout(() => setCopiedChannel(''), 2200)
+    setCopied(true)
+    onNotify?.(`متن پیام (${TONES.find((t) => t.id === tone)?.label}) کپی شد.`, 'success')
+    setTimeout(() => setCopied(false), 2200)
   }
 
   return (
@@ -101,32 +99,18 @@ export default function MessageDraftModal({ action, onClose, onNotify }) {
             />
           </div>
 
-          {/* 1-Click Copy for Iranian & Global Messengers */}
-          <div className="space-y-2">
-            <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
-              <Send className="w-3.5 h-3.5 text-emerald-500" />
-              کپی یک‌کلیکی آماده ارسال در پیام‌رسان:
-            </span>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              {CHANNELS.map((ch) => {
-                const isCopied = copiedChannel === ch
-                return (
-                  <button
-                    key={ch}
-                    onClick={() => handleCopy(ch)}
-                    className={`py-2.5 px-2.5 rounded-xl text-[11px] font-extrabold border flex items-center justify-center gap-1 whitespace-nowrap transition cursor-pointer ${
-                      isCopied
-                        ? 'bg-emerald-500 text-slate-950 border-emerald-500'
-                        : 'bg-slate-100 dark:bg-slate-800 hover:bg-amber-400 hover:text-slate-950 text-slate-800 dark:text-slate-200 border-slate-200 dark:border-slate-700'
-                    }`}
-                  >
-                    {isCopied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                    {isCopied ? 'کپی شد!' : `کپی برای ${ch}`}
-                  </button>
-                )
-              })}
-            </div>
-          </div>
+          {/* Single Clean Copy Button */}
+          <button
+            onClick={handleCopy}
+            className={`w-full py-3 px-4 rounded-xl text-xs sm:text-sm font-extrabold border flex items-center justify-center gap-2 transition cursor-pointer ${
+              copied
+                ? 'bg-emerald-500 text-slate-950 border-emerald-500'
+                : 'bg-gradient-to-l from-amber-400 to-orange-500 hover:from-amber-300 hover:to-orange-400 text-slate-950 border-transparent shadow-md shadow-amber-500/20'
+            }`}
+          >
+            {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+            {copied ? 'متن پیام کپی شد!' : 'کپی متن پیام'}
+          </button>
         </div>
       </div>
     </div>

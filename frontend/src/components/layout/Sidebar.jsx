@@ -55,10 +55,10 @@ export default function Sidebar({
           {!collapsed && (
             <div className="min-w-0">
               <h1 className="font-extrabold text-sm text-slate-900 dark:text-white truncate">
-                نَبضِ مدیر
+                مدیریار
               </h1>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate" dir="ltr">
-                NabzModir AI
+                ModirYar AI
               </p>
             </div>
           )}

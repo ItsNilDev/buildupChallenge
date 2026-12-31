@@ -185,7 +185,7 @@ export default function ActionsPage({
     },
     {
       id: 'DONE',
-      title: 'تکمیل‌شده امروز (+۴ سلامت)',
+      title: 'تکمیل‌شده امروز',
       accent: 'border-t-emerald-500',
       items: filteredActions.filter((a) => a.status === 'DONE'),
     },
@@ -200,8 +200,7 @@ export default function ActionsPage({
             صف اولویت‌بندی و کارت‌های اقدام اجرایی (Review-First)
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            رتبه‌بندی الگوریتمی بر اساس اثرگذاری × فوریت • امتیاز سلامت فعلی:{' '}
-            <strong className="text-amber-500 tabular-nums">{toFaDigits(health?.score ?? 68)} / ۱۰۰</strong>
+            رتبه‌بندی الگوریتمی بر اساس اثرگذاری × فوریت ({toFaDigits(filteredActions.length)} اقدام در صف)
           </p>
         </div>
 

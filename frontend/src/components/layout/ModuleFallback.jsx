@@ -131,7 +131,7 @@ export function ReportsFallbackView({ workspace, onNotify }) {
 
           <div className="grid sm:grid-cols-2 gap-3">
             <div className="rounded-2xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 p-4">
-              <p className="text-xs text-slate-500">امتیاز سلامت کسب‌وکار</p>
+              <p className="text-xs text-slate-500">وضعیت شاخص‌های کلیدی</p>
               <p className="text-2xl font-extrabold text-amber-500 tabular-nums mt-1">
                 {toFaDigits(report.health_score)} / ۱۰۰
               </p>
@@ -379,7 +379,7 @@ export function DataPrivacyFallbackView({ workspace, onRefresh, onNotify }) {
             </h3>
             <p className="text-xs leading-6 text-slate-600 dark:text-slate-400">
               با یک کلیک یک افت ناگهانی ۳۲٪ روی شاخص اصلی تزریق کنید تا موتور ریاضی Z-Score ناهنجاری را کشف کند،
-              امتیاز سلامت کاهش یابد و کارت اقدام فوری ساخته شود.
+              شاخص‌های کلیدی کاهش یابد و کارت اقدام فوری ساخته شود.
             </p>
           </div>
           <div className="flex flex-wrap gap-2.5">

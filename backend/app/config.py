@@ -17,7 +17,7 @@ def _to_bool(val: str | None, default: bool = False) -> bool:
 class Settings:
     AI_BASE_URL: str = os.getenv("AI_BASE_URL", "https://api.avalai.ir/v1").strip()
     AI_API_KEY: str = os.getenv("AI_API_KEY", "").strip()
-    AI_MODEL: str = os.getenv("AI_MODEL", "gpt-4o-mini").strip()
+    AI_MODEL: str = os.getenv("AI_MODEL", "gpt-6.1-terra").strip()
     MOCK_MODE: bool = _to_bool(os.getenv("MOCK_MODE"), default=True)
     AUTO_FALLBACK_ON_ERROR: bool = _to_bool(
         os.getenv("AUTO_FALLBACK_ON_ERROR"), default=True

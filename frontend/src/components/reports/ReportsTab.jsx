@@ -73,10 +73,9 @@ async function apiRequest(path, options = {}) {
 function buildFallbackMarkdown(report) {
   if (!report) return ''
   const lines = [
-    `# ${report.title || 'گزارش مدیریتی نَبضِ مدیر'}`,
+    `# ${report.title || 'گزارش مدیریتی مدیریار'}`,
     `- **دوره:** ${report.period_label_fa || report.period_type || 'روزانه'}`,
     `- **تاریخ:** ${report.generated_jalali || '—'}`,
-    `- **امتیاز سلامت کسب‌وکار:** ${toFaDigits(report.health_score ?? '—')} از ۱۰۰`,
     `- **نمره کیفیت داده:** ${toFaDigits(report.data_quality_score ?? '—')} از ۱۰۰`,
     '',
     '## خلاصه اجرایی',
@@ -113,8 +112,8 @@ function buildFallbackMarkdown(report) {
 function buildFallbackWhatsapp(report) {
   if (!report) return ''
   return [
-    `📊 ${report.title || 'گزارش مدیریتی نَبضِ مدیر'} (${report.generated_jalali || ''})`,
-    `💚 امتیاز سلامت: ${toFaDigits(report.health_score ?? '—')}/۱۰۰ | کیفیت داده: ${toFaDigits(report.data_quality_score ?? '—')}/۱۰۰`,
+    `📊 ${report.title || 'گزارش مدیریتی مدیریار'} (${report.generated_jalali || ''})`,
+    `کیفیت داده: ${toFaDigits(report.data_quality_score ?? '—')}/۱۰۰`,
     '',
     report.executive_summary || '',
     '',
@@ -273,7 +272,7 @@ export default function ReportsTab({ workspace, workspaceId, workspaceName, onNo
             <div>
               <h2 className="text-xl font-extrabold text-white">گزارش‌ساز مدیریتی تک‌کلیک</h2>
               <p className="text-xs text-slate-400 mt-0.5">
-                تولید گزارش آماده چاپ A4 / PDF، خروجی Markdown و خلاصه بله/واتساپ بر پایه اعداد قطعی موتور ریاضی
+                تولید گزارش آماده چاپ A4 / PDF و خروجی متنی بر پایه اعداد قطعی موتور ریاضی
               </p>
             </div>
           </div>
@@ -389,8 +388,6 @@ export default function ReportsTab({ workspace, workspaceId, workspaceName, onNo
                       {rep.title || 'گزارش مدیریتی'}
                     </p>
                     <div className="mt-2 flex items-center gap-3 text-[11px] text-slate-400 tabular-nums">
-                      <span>سلامت: {toFaDigits(rep.health_score ?? '—')}/۱۰۰</span>
-                      <span>•</span>
                       <span>کیفیت داده: {toFaDigits(rep.data_quality_score ?? '—')}/۱۰۰</span>
                     </div>
                   </button>
@@ -451,20 +448,11 @@ export default function ReportsTab({ workspace, workspaceId, workspaceName, onNo
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => handleCopy('md', markdownText)}
+                    onClick={() => handleCopy('txt', viewMode === 'markdown' ? markdownText : whatsappText)}
                     className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
                   >
-                    {copiedKey === 'md' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                    {copiedKey === 'md' ? 'کپی شد!' : 'کپی Markdown'}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => handleCopy('wa', whatsappText)}
-                    className="px-3.5 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-300 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
-                  >
-                    {copiedKey === 'wa' ? <Check className="w-3.5 h-3.5" /> : <MessageSquareShare className="w-3.5 h-3.5" />}
-                    {copiedKey === 'wa' ? 'کپی شد!' : 'کپی برای بله / واتساپ'}
+                    {copiedKey === 'txt' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                    {copiedKey === 'txt' ? 'کپی شد!' : 'کپی متن گزارش'}
                   </button>
 
                   <button
@@ -500,7 +488,7 @@ export default function ReportsTab({ workspace, workspaceId, workspaceName, onNo
                     <div className="space-y-2">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-amber-400/15 text-amber-300 border border-amber-400/35 print:bg-amber-100 print:text-amber-900 print:border-amber-300">
-                          نَبضِ مدیر · NabzModir AI
+                          مدیریار · ModirYar AI
                         </span>
                         <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-800 text-slate-200 print:bg-slate-100 print:text-slate-800">
                           {activeReport.period_label_fa || PERIOD_OPTIONS.find((p) => p.id === activeReport.period_type)?.label || 'گزارش مدیریتی'}
@@ -516,13 +504,6 @@ export default function ReportsTab({ workspace, workspaceId, workspaceName, onNo
                     </div>
 
                     <div className="flex items-center gap-3">
-                      <div className={`rounded-xl border px-3.5 py-2 text-center ${healthColor}`}>
-                        <div className="text-[10px] font-bold opacity-85">امتیاز سلامت</div>
-                        <div className="text-xl font-extrabold tabular-nums">
-                          {toFaDigits(activeReport.health_score ?? '—')}
-                          <span className="text-xs font-normal opacity-75"> / ۱۰۰</span>
-                        </div>
-                      </div>
                       <div className="rounded-xl border border-sky-500/35 bg-sky-500/10 text-sky-300 print:bg-sky-50 print:text-sky-900 print:border-sky-300 px-3.5 py-2 text-center">
                         <div className="text-[10px] font-bold opacity-85">کیفیت داده</div>
                         <div className="text-xl font-extrabold tabular-nums">
@@ -680,7 +661,7 @@ export default function ReportsTab({ workspace, workspaceId, workspaceName, onNo
                       <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 print:text-emerald-700" />
                       تمامی شاخص‌ها، درصد تغییرات و Z-Score با موتور ریاضی قطعی Python/Pandas محاسبه شده‌اند (ضدتوهم).
                     </span>
-                    <span>NabzModir AI · BuildUp Challenge ۱۴۰۵</span>
+                    <span>ModirYar AI · BuildUp Challenge ۱۴۰۵</span>
                   </footer>
                 </article>
               )}

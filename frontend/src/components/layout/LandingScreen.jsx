@@ -42,7 +42,7 @@ const PILLARS = [
   {
     icon: Zap,
     title: 'موتور ریاضی ضدتوهم',
-    desc: '۱۰۰٪ محاسبات Z-Score (آگاه از پنجشنبه/جمعه ایران) و امتیاز سلامت با کد قطعی و نشان مدرک.',
+    desc: '۱۰۰٪ محاسبات Z-Score (آگاه از پنجشنبه/جمعه ایران) و کشف ناهنجاری با کد قطعی و نشان مدرک.',
     accent: 'text-amber-500 dark:text-amber-400 bg-amber-500/10 border-amber-500/20',
   },
   {
@@ -77,13 +77,13 @@ export default function LandingScreen({ onEnter, theme, onToggleTheme }) {
           <div>
             <div className="flex items-center gap-2">
               <h1 className="font-extrabold text-lg tracking-tight text-slate-900 dark:text-white">
-                نَبضِ مدیر
+                مدیریار
               </h1>
               <span
                 dir="ltr"
                 className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-300 border border-amber-500/30"
               >
-                NabzModir AI
+                ModirYar AI
               </span>
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -127,9 +127,9 @@ export default function LandingScreen({ onEnter, theme, onToggleTheme }) {
               </h2>
 
               <p className="text-sm sm:text-base leading-8 text-slate-600 dark:text-slate-300 max-w-2xl">
-                به‌جای یک باکس چت خالی یا نمودارهای خشک توصیفی، «نَبضِ مدیر» هر صبح سلامت کسب‌وکار را با{' '}
-                <strong className="text-slate-900 dark:text-white">موتور ریاضی قطعی</strong> می‌سنجد، افت
-                شاخص‌ها را به پیام‌های تلگرام/واتساپ تیم وصل می‌کند و کارت اقدام آماده با پیش‌نویس پیام تحویل می‌دهد.
+                به‌جای یک باکس چت خالی یا نمودارهای خشک توصیفی، «مدیریار» هر صبح وضعیت کسب‌وکار را با{' '}
+                <strong className="text-slate-900 dark:text-white">موتور ریاضی قطعی</strong> پایش می‌کند، افت
+                شاخص‌ها را به پیام‌های تیم وصل می‌کند و کارت اقدام آماده با پیش‌نویس پیام تحویل می‌دهد.
               </p>
 
               <div className="flex flex-wrap items-center gap-3 pt-2">
@@ -155,8 +155,8 @@ export default function LandingScreen({ onEnter, theme, onToggleTheme }) {
                   <span className="text-xs font-bold text-slate-500 dark:text-slate-400">
                     پیش‌نمایش زنده سناریوی کالامارکت
                   </span>
-                  <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-300 border border-amber-500/30 tabular-nums">
-                    سلامت: {toFaDigits(68)} / {toFaDigits(100)}
+                  <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-rose-500/15 text-rose-600 dark:text-rose-300 border border-rose-500/30 tabular-nums">
+                    {toFaDigits(3)} بحران فعال
                   </span>
                 </div>
 
@@ -254,7 +254,7 @@ export default function LandingScreen({ onEnter, theme, onToggleTheme }) {
       </main>
 
       <footer className="max-w-6xl w-full mx-auto text-center text-xs text-slate-500 dark:text-slate-500 py-2">
-        نَبضِ مدیر — معماری هیبریدی (موتور ریاضی قطعی Python/Pandas + لایه AI ساختاریافته + حالت آفلاین ضدتحریم)
+        مدیریار — معماری هیبریدی (موتور ریاضی قطعی Python/Pandas + لایه AI ساختاریافته + حالت آفلاین ضدتحریم)
       </footer>
     </div>
   )

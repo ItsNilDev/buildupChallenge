@@ -71,7 +71,7 @@ export const api = {
     request('/api/health', {}, () => ({
       status: 'ok',
       mode: 'mock',
-      ai_model: 'gpt-4o-mini',
+      ai_model: 'gpt-6.1-terra',
       has_api_key: false,
     })),
 

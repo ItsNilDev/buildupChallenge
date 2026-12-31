@@ -1414,7 +1414,7 @@ export const demoFallback = {
       key_events: ws.brief.risks,
       approved_actions: ws.actions.filter((a) => a.status !== 'DISMISSED').slice(0, 4),
       outlook: ws.brief.focus_of_day,
-      markdown: `# ${label} — ${ws.name}\n\n**تاریخ:** ۱۰ دی ۱۴۰۵ | **امتیاز سلامت:** ${toFaDigits(health.score)}/۱۰۰ | **کیفیت داده:** ${toFaDigits(ws.data_quality_score)}/۱۰۰\n\n## خلاصه اجرایی\n${ws.brief.headline}\n\n## ریسک‌ها\n${ws.brief.risks.map((r) => `- ${r}`).join('\n')}\n\n## تمرکز امروز\n${ws.brief.focus_of_day}`,
+      markdown: `# ${label} — ${ws.name}\n\n**تاریخ:** ۱۰ دی ۱۴۰۵ | **شاخص‌های کلیدی:** ${toFaDigits(health.score)}/۱۰۰ | **کیفیت داده:** ${toFaDigits(ws.data_quality_score)}/۱۰۰\n\n## خلاصه اجرایی\n${ws.brief.headline}\n\n## ریسک‌ها\n${ws.brief.risks.map((r) => `- ${r}`).join('\n')}\n\n## تمرکز امروز\n${ws.brief.focus_of_day}`,
       whatsapp_summary: ws.brief.whatsapp_text,
       created_at: new Date().toISOString(),
     }

@@ -1,4 +1,4 @@
-"""Seed dataset loader for NabzModir AI (3 Iranian business scenarios)."""
+"""Seed dataset loader for ModirYar AI (3 Iranian business scenarios)."""
 
 from __future__ import annotations
 

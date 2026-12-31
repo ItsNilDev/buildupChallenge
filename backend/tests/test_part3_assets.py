@@ -111,7 +111,7 @@ def test_sample_files_dirty_iran_and_messages() -> None:
 def test_pitch_deck_has_seven_slides() -> None:
     html = (ROOT / "pitch-deck" / "slides.html").read_text(encoding="utf-8")
     assert html.count("<section class=\"slide") == 7
-    assert "نَبضِ مدیر" in html
+    assert "مدیریار" in html
     assert "sample-sales-dirty-iran.csv" in html
 
 

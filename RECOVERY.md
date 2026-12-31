@@ -1,4 +1,4 @@
-# NabzModir AI (BuildUp Challenge) — Recovery & Rebuild Blueprint
+# ModirYar AI (BuildUp Challenge) — Recovery & Rebuild Blueprint
 
 ## 1. Project Location, Repository & Runtime
 - **Local Permanent Path:** `C:\Users\wwwmo\.gemini\antigravity\scratch\buildup-starter`

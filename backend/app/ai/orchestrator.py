@@ -1,12 +1,12 @@
 from __future__ import annotations
 
 import json
-import time
 from typing import Any
 
 from openai import AsyncOpenAI
 from pydantic import BaseModel, Field
 
+from ..analytics.engine import run_what_if_simulation
 from ..config import settings
 from ..persian import (
     format_metric_value,
@@ -18,13 +18,14 @@ from ..persian import (
 from .privacy_shield import mask_text, unmask_obj
 
 SYSTEM_CHIEF_OF_STAFF = (
-    "شما «دستیار اجرایی ارشد (Chief of Staff AI)» برای مدیران کسب‌وکارهای ایرانی در سامانه نَبضِ مدیر هستید.\n"
+    "شما «تحلیلگر هوشمند و دستیار اجرایی ارشد» مدیران کسب‌وکارهای ایرانی در سامانه «مدیریار» هستید.\n"
     "قوانین اکید و غیرقابل نقض:\n"
-    "1. فقط و فقط به زبان فارسی روان، کوتاه، دقیق و مدیریتی پاسخ دهید.\n"
-    "2. هرگز هیچ عددی از خودتان نسازید! تمام ارقام، درصدها و Z-Scoreها باید دقیقاً مطابق JSON محاسبه‌شده در ورودی باشند.\n"
-    "3. از کلی‌گویی پرهیز کنید؛ هر جمله باید به یک عدد واقعی یا اقدام مشخص اشاره کند.\n"
-    "4. اگر توکن‌های ناشناس‌سازی مانند [ORG_1] یا [MEMBER_1] در ورودی دیدید، آن‌ها را دقیقاً به همین شکل در خروجی حفظ کنید.\n"
-    "5. خروجی باید دقیقاً یک JSON معتبر مطابق اسکیمای خواسته‌شده باشد."
+    "1. فقط و فقط به زبان فارسی روان، دقیق، ساختارمند و مدیریتی پاسخ دهید.\n"
+    "2. هرگز هیچ عددی از خودتان نسازید! تمام ارقام، درصدها، مبالغ تومان و Z-Scoreها باید دقیقاً مطابق JSON تاییدشده در ورودی باشند.\n"
+    "3. از کلی‌گویی پرهیز کنید؛ پاسخ باید شامل «تشخیص دقیق»، «علت ریشه‌ای بر اساس داده/پیام تیم» و «اقدام قابل اجرا» باشد.\n"
+    "4. هرگز از عبارت «امتیاز سلامت» استفاده نکنید؛ وضعیت را با تعداد بحران‌ها، درصد تغییر و اثر مالی توضیح دهید.\n"
+    "5. اگر توکن‌های ناشناس‌سازی مانند [ORG_1] یا [MEMBER_1] دیدید، آن‌ها را عیناً در خروجی حفظ کنید.\n"
+    "6. خروجی باید دقیقاً یک JSON معتبر مطابق اسکیمای خواسته‌شده باشد."
 )
 
 
@@ -73,6 +74,7 @@ class AnalystReplyLLM(BaseModel):
     answer: str
     key_numbers: list[KeyNumberLLM] = Field(default_factory=list)
     evidence_badges: list[str] = Field(default_factory=list)
+    follow_up_questions: list[str] = Field(default_factory=list)
     proposed_action: ProposedActionSimpleLLM | None = None
 
 
@@ -88,7 +90,7 @@ class SimulatorAdviceLLM(BaseModel):
     rescue_plan: list[RescueStepLLM] = Field(min_length=2, max_length=3)
 
 
-# ---------- 3-Tone Follow-up Drafts (WhatsApp / Bale / Eitaa / Telegram) ----------
+# ---------- 3-Tone Follow-up Drafts ----------
 
 def build_three_tone_drafts(
     title: str,
@@ -113,9 +115,9 @@ def build_three_tone_drafts(
     }
 
 
-def _build_whatsapp_brief(
+def _build_copy_brief(
     workspace_name: str,
-    health_score: int,
+    critical_count: int,
     headline: str,
     highlights: list[str],
     risks: list[str],
@@ -124,12 +126,12 @@ def _build_whatsapp_brief(
     h_lines = "\n".join(f"✅ {x}" for x in highlights)
     r_lines = "\n".join(f"⚠️ {x}" for x in risks)
     return (
-        f"📊 *خلاصه صبحگاهی {workspace_name}* ({today_jalali_str()})\n"
-        f"امتیاز سلامت کسب‌وکار: *{to_persian_digits(health_score)} از ۱۰۰*\n\n"
+        f"📊 خلاصه وضعیت مدیریار — {workspace_name} ({today_jalali_str()})\n"
+        f"هشدارهای بحرانی فعال: {to_persian_digits(critical_count)} مورد\n\n"
         f"📌 {headline}\n\n"
-        f"*نکات مثبت:*\n{h_lines}\n\n"
-        f"*ریسک‌های فوری:*\n{r_lines}\n\n"
-        f"🎯 *تمرکز شماره ۱ امروز:*\n{focus_of_day}"
+        f"نکات مثبت:\n{h_lines}\n\n"
+        f"ریسک‌های فوری:\n{r_lines}\n\n"
+        f"🎯 تمرکز شماره ۱ امروز:\n{focus_of_day}"
     )
 
 
@@ -145,14 +147,18 @@ async def _call_structured_llm(
     schema_cls: type[BaseModel],
     user_payload: str,
     workspace: dict[str, Any],
-) -> tuple[BaseModel | None, str, str | None, bool]:
+    *,
+    model_override: str | None = None,
+    history_messages: list[dict[str, str]] | None = None,
+) -> tuple[BaseModel | None, str, str | None, bool, str]:
     """
-    Execute a live OpenAI-compatible JSON call wrapped in Privacy Shield + Pydantic validation.
-    Returns: (parsed_model_or_None, mode, fallback_reason, privacy_masked)
+    Execute a live OpenAI-compatible JSON call (default: gpt-6.1-terra) wrapped in
+    Privacy Shield + Pydantic validation + automatic zero-crash fallback.
     """
     privacy_on = bool(workspace.get("privacy_masking", True))
+    target_model = (model_override or settings.AI_MODEL or "gpt-6.1-terra").strip()
     if not settings.is_live_ai:
-        return None, "mock", None, privacy_on
+        return None, "mock", None, privacy_on, target_model
 
     reverse_map: dict[str, str] = {}
     prompt_text = user_payload
@@ -163,14 +169,23 @@ async def _call_structured_llm(
             team_members=workspace.get("team_members", []),
         )
 
+    messages: list[dict[str, str]] = [{"role": "system", "content": SYSTEM_CHIEF_OF_STAFF}]
+    if history_messages:
+        for h in history_messages[-6:]:
+            content = h.get("content", "")
+            if privacy_on:
+                content, sub_map, _ = mask_text(
+                    content, workspace=workspace, team_members=workspace.get("team_members", [])
+                )
+                reverse_map.update(sub_map)
+            messages.append({"role": h.get("role", "user"), "content": content[:1200]})
+    messages.append({"role": "user", "content": prompt_text})
+
     try:
         client = _get_client()
         resp = await client.chat.completions.create(
-            model=settings.AI_MODEL,
-            messages=[
-                {"role": "system", "content": SYSTEM_CHIEF_OF_STAFF},
-                {"role": "user", "content": prompt_text},
-            ],
+            model=target_model,
+            messages=messages,
             response_format={"type": "json_object"},
             temperature=0.25,
         )
@@ -179,11 +194,11 @@ async def _call_structured_llm(
         if privacy_on and reverse_map:
             parsed_dict = unmask_obj(parsed_dict, reverse_map)
         validated = schema_cls.model_validate(parsed_dict)
-        return validated, "live", None, privacy_on
+        return validated, "live", None, privacy_on, target_model
     except Exception as exc:
         if not settings.AUTO_FALLBACK_ON_ERROR:
             raise
-        return None, "mock-fallback", str(exc), privacy_on
+        return None, "mock-fallback", str(exc), privacy_on, target_model
 
 
 # ---------- 1. Executive Morning Brief Generation ----------
@@ -202,7 +217,8 @@ async def generate_morning_brief(
         "workspace_name": workspace["name"],
         "industry": workspace.get("industry_fa", workspace["industry"]),
         "today_jalali": today_jalali_str(),
-        "health": health,
+        "critical_count": health["critical_count"],
+        "warning_count": health["warning_count"],
         "kpis": [
             {
                 "key": m["key"],
@@ -216,9 +232,7 @@ async def generate_morning_brief(
             }
             for m in metrics
         ],
-        "team_notes": [
-            {"sender": n["sender"], "content": n["content"]} for n in notes[:4]
-        ],
+        "team_notes": [{"sender": n["sender"], "content": n["content"]} for n in notes[:4]],
         "correlations": [
             {"kpi": c["kpi_title"], "insight": c["root_cause_insight"]}
             for c in correlations[:3]
@@ -234,14 +248,14 @@ async def generate_morning_brief(
         f"داده‌های تاییدشده:\n{json.dumps(compact_context, ensure_ascii=False)}"
     )
 
-    llm_res, mode, fallback_reason, privacy_masked = await _call_structured_llm(
+    llm_res, mode, fallback_reason, privacy_masked, used_model = await _call_structured_llm(
         MorningBriefLLM, prompt, workspace
     )
 
     if isinstance(llm_res, MorningBriefLLM):
-        whatsapp_text = _build_whatsapp_brief(
+        copy_text = _build_copy_brief(
             workspace["name"],
-            health["score"],
+            health["critical_count"],
             llm_res.headline,
             llm_res.highlights,
             llm_res.risks,
@@ -255,16 +269,17 @@ async def generate_morning_brief(
                 "highlights": llm_res.highlights,
                 "risks": llm_res.risks,
                 "focus_of_day": llm_res.focus_of_day,
-                "whatsapp_text": whatsapp_text,
+                "whatsapp_text": copy_text,
                 "generated_by": "AI",
             },
             "suggested_actions": [a.model_dump() for a in llm_res.suggested_actions],
             "mode": mode,
+            "model": used_model,
             "fallback_reason": fallback_reason,
             "privacy_masked": privacy_masked,
         }
 
-    # Smart Deterministic Persian Fallback (100% grounded in real numbers!)
+    # Smart Deterministic Persian Fallback (100% grounded in real numbers, zero "امتیاز سلامت"!)
     positives = [m for m in metrics if m["status"] in {"POSITIVE", "NORMAL"}]
     highlights: list[str] = []
     for pm in positives[:2]:
@@ -277,7 +292,7 @@ async def generate_morning_brief(
         )
     if health["completed_urgent_today"] > 0:
         highlights.append(
-            f"{to_persian_digits(health['completed_urgent_today'])} اقدام فوری امروز تکمیل شده و به بهبود شاخص سلامت کمک کرده است."
+            f"{to_persian_digits(health['completed_urgent_today'])} اقدام فوری امروز تکمیل شده است."
         )
 
     risks: list[str] = []
@@ -292,8 +307,8 @@ async def generate_morning_brief(
     if anomalies:
         top = anomalies[0]
         headline = (
-            f"وضعیت {workspace['name']} «{health['status_fa']}» است ({to_persian_digits(health['score'])}/۱۰۰)؛ "
-            f"ناهنجاری فوری در «{top['metric_title']}» نیازمند اقدام امروز است."
+            f"در «{workspace['name']}» امروز {to_persian_digits(health['critical_count'])} بحران فوری و "
+            f"{to_persian_digits(health['warning_count'])} هشدار فعال ثبت شده؛ ناهنجاری «{top['metric_title']}» در اولویت اول است."
         )
         if correlations:
             focus_of_day = (
@@ -306,11 +321,11 @@ async def generate_morning_brief(
                 f"در «{top['metric_title']}» ({top['root_cause_summary']})"
             )
     else:
-        headline = f"کسب‌وکار «{workspace['name']}» در وضعیت سالم قرار دارد ({to_persian_digits(health['score'])}/۱۰۰)."
-        focus_of_day = "حفظ روند پایدار فعلی و بررسی فرصت‌های رشد در شبیه‌ساز تصمیم (What-If)."
+        headline = f"شاخص‌های کلیدی «{workspace['name']}» در محدوده نرمال آماری قرار دارند."
+        focus_of_day = "حفظ روند پایدار فعلی و بررسی سناریوهای رشد در شبیه‌ساز تصمیم (What-If)."
 
-    whatsapp_text = _build_whatsapp_brief(
-        workspace["name"], health["score"], headline, highlights, risks, focus_of_day
+    copy_text = _build_copy_brief(
+        workspace["name"], health["critical_count"], headline, highlights, risks, focus_of_day
     )
     return {
         "brief": {
@@ -320,17 +335,18 @@ async def generate_morning_brief(
             "highlights": highlights[:3],
             "risks": risks[:3],
             "focus_of_day": focus_of_day,
-            "whatsapp_text": whatsapp_text,
+            "whatsapp_text": copy_text,
             "generated_by": "FALLBACK",
         },
         "suggested_actions": [],
         "mode": mode,
+        "model": used_model,
         "fallback_reason": fallback_reason,
         "privacy_masked": privacy_masked,
     }
 
 
-# ---------- 2. Contextual Analyst & Click-to-Ask ("چرا؟") ----------
+# ---------- 2. Upgraded Contextual Smart Analyst (gpt-6.1-terra + 6-Intent Deep Engine) ----------
 
 async def answer_analyst_question(
     workspace: dict[str, Any],
@@ -339,21 +355,27 @@ async def answer_analyst_question(
     correlations: list[dict[str, Any]],
     message: str,
     kpi_key: str | None = None,
+    actions: list[dict[str, Any]] | None = None,
+    history: list[dict[str, Any]] | None = None,
+    model_override: str | None = None,
 ) -> dict[str, Any]:
     metrics = evaluation["metrics"]
+    open_actions = [a for a in (actions or []) if a.get("status") not in {"DONE", "DISMISSED"}]
     target_metric = next((m for m in metrics if m["key"] == kpi_key), None) if kpi_key else None
 
     # Auto-detect metric mentioned in Persian question if kpi_key wasn't passed
+    q = message.lower()
     if target_metric is None:
-        q = message.lower()
         keyword_map = [
-            ("revenue", ["فروش", "درآمد", "مالی"]),
+            ("revenue", ["فروش", "درآمد"]),
             ("monthly_bookings", ["قرارداد", "فروش", "درآمد"]),
             ("branch_revenue", ["شعبه", "فروش"]),
             ("conversion_rate", ["تبدیل", "درگاه", "پرداخت", "وبسایت", "وب‌سایت"]),
             ("support_response_min", ["پشتیبانی", "تیکت", "پاسخ"]),
             ("stockout_risk_count", ["موجودی", "انبار", "کالا", "اتمام"]),
             ("low_stock_skus", ["موجودی", "انبار", "کالا", "اتمام"]),
+            ("orders_count", ["سفارش"]),
+            ("repeat_customer_rate", ["خرید مجدد", "وفادار", "تکرار"]),
             ("roas", ["تبلیغات", "کمپین", "roas"]),
             ("overdue_invoices", ["معوق", "فاکتور", "مطالبات", "نقدینگی"]),
             ("overdue_invoices_m", ["معوق", "فاکتور", "مطالبات", "نقدینگی"]),
@@ -370,9 +392,15 @@ async def answer_analyst_question(
                     target_metric = found
                     break
 
+    total_financial_risk = sum(float(a.get("financial_impact_toman", 0)) for a in open_actions)
+
     compact_ctx = {
         "workspace": workspace["name"],
-        "health": evaluation["health"],
+        "industry": workspace.get("industry_fa", workspace["industry"]),
+        "today_jalali": today_jalali_str(),
+        "critical_anomalies_count": evaluation["health"]["critical_count"],
+        "warning_anomalies_count": evaluation["health"]["warning_count"],
+        "total_open_financial_impact_toman": round(total_financial_risk),
         "focused_kpi": (
             {
                 "key": target_metric["key"],
@@ -381,6 +409,7 @@ async def answer_analyst_question(
                 "baseline": target_metric["formatted_baseline"],
                 "change_percent": target_metric["change_percent"],
                 "z_score": target_metric["z_score"],
+                "status": target_metric["status"],
                 "why_short": target_metric["why_short"],
                 "drivers": target_metric["root_cause_drivers"],
                 "evidence_badge": target_metric["evidence_badge"],
@@ -393,29 +422,55 @@ async def answer_analyst_question(
                 "key": m["key"],
                 "title": m["title"],
                 "latest": m["formatted_value"],
+                "baseline": m["formatted_baseline"],
                 "change_percent": m["change_percent"],
+                "z_score": m["z_score"],
                 "status": m["status"],
+                "why_short": m["why_short"],
             }
             for m in metrics
         ],
-        "team_notes": [{"sender": n["sender"], "content": n["content"]} for n in notes[:4]],
+        "open_actions": [
+            {
+                "title": a["title"],
+                "assignee": f"{a['assignee_name']} ({a['assignee_role']})",
+                "priority": a["priority_label_fa"],
+                "financial_impact_toman": a["financial_impact_toman"],
+                "estimated_minutes": a["estimated_minutes"],
+            }
+            for a in open_actions[:5]
+        ],
+        "team_notes": [{"sender": n["sender"], "channel": n["channel"], "content": n["content"]} for n in notes[:5]],
         "correlations": [
-            {"kpi": c["kpi_title"], "insight": c["root_cause_insight"]} for c in correlations[:3]
+            {"kpi": c["kpi_title"], "insight": c["root_cause_insight"], "confidence": c["confidence"]}
+            for c in correlations[:4]
         ],
     }
 
     prompt = (
-        f"سؤال مدیر: «{message}»\n"
-        "پاسخ کوتاه، مستند و فارسی را در JSON با ساختار زیر برگردان:\n"
-        '{"answer": "...", "key_numbers": [{"label": "...", "value": "..."}], '
+        f"پرسش فعلی مدیر: «{message}»\n"
+        "تحلیل دقیق، مستند به ارقام واقعی و بدون کلی‌گویی را در JSON با این ساختار برگردان:\n"
+        '{"answer": "متن مارک‌داون فارسی ساختارمند (بولت و تیتر کوتاه)", '
+        '"key_numbers": [{"label": "...", "value": "..."}], '
         '"evidence_badges": ["..."], '
+        '"follow_up_questions": ["سوال پیشنهادی ۱", "سوال پیشنهادی ۲", "سوال پیشنهادی ۳"], '
         '"proposed_action": {"title": "...", "description": "...", "category": "عملیات", '
         '"impact_score": 9, "urgency_score": 9, "assignee_name": "...", "draft_message": "..."}}\n\n'
-        f"داده‌های تاییدشده:\n{json.dumps(compact_ctx, ensure_ascii=False)}"
+        f"داده‌های تاییدشده کسب‌وکار:\n{json.dumps(compact_ctx, ensure_ascii=False)}"
     )
 
-    llm_res, mode, fallback_reason, privacy_masked = await _call_structured_llm(
-        AnalystReplyLLM, prompt, workspace
+    chat_hist = [
+        {"role": h["role"], "content": h["content"]}
+        for h in (history or [])[-6:]
+        if h.get("content")
+    ]
+
+    llm_res, mode, fallback_reason, privacy_masked, used_model = await _call_structured_llm(
+        AnalystReplyLLM,
+        prompt,
+        workspace,
+        model_override=model_override,
+        history_messages=chat_hist,
     )
 
     if isinstance(llm_res, AnalystReplyLLM):
@@ -424,92 +479,256 @@ async def answer_analyst_question(
             "key_numbers": [k.model_dump() for k in llm_res.key_numbers],
             "evidence_badges": llm_res.evidence_badges
             or ([target_metric["evidence_badge"]] if target_metric else []),
+            "follow_up_questions": llm_res.follow_up_questions[:3],
             "proposed_action": llm_res.proposed_action.model_dump() if llm_res.proposed_action else None,
             "mode": mode,
+            "model": used_model,
             "fallback_reason": fallback_reason,
             "privacy_masked": privacy_masked,
         }
 
-    # Smart Deterministic Grounded Fallback
+    # ---------- Deep 6-Intent Deterministic Analytical Engine ----------
     anomalies = evaluation["top_anomalies"]
+    team = workspace.get("team_members", [])
+    default_assignee = team[0]["name"] if team else "مدیر عملیات"
+
+    is_financial_q = any(w in q for w in ["مالی", "ضرر", "زیان", "ریسک مالی", "تومان", "پول", "هزینه", "درآمد کل"])
+    is_plan_q = any(w in q for w in ["۴۸ ساعت", "48 ساعت", "برنامه", "ضربتی", "۱ ساعت", "1 ساعت", "اولویت", "چه کار", "چیکار", "قدم"])
+    is_sim_q = any(w in q for w in ["تخفیف", "نرخ ارز", "دلار", "تورم", "اگر", "شبیه", "سودآوری"])
+    is_team_q = any(w in q for w in ["پیام", "تلگرام", "تیم", "گزارش تیم", "همکار", "واتساپ", "بله"])
+
     focus = target_metric or (
         next((m for m in metrics if m["key"] == anomalies[0]["metric_key"]), metrics[0])
         if anomalies
         else (metrics[0] if metrics else None)
     )
-
     if not focus:
         return {
             "answer": "هنوز داده‌ای در این فضای کاری ثبت نشده است. یک فایل CSV آپلود کنید یا سناریوی آماده را انتخاب کنید.",
             "key_numbers": [],
             "evidence_badges": [],
+            "follow_up_questions": [],
             "proposed_action": None,
             "mode": mode,
+            "model": used_model,
             "fallback_reason": fallback_reason,
             "privacy_masked": privacy_masked,
         }
 
     linked_corr = next((c for c in correlations if c["kpi_key"] == focus["key"]), None)
-    if "۱ ساعت" in message or "اولویت" in message or "چه کار" in message:
-        top_list = anomalies[:2]
-        ans_parts = [
-            f"اگر امروز فقط ۱ ساعت وقت دارید، روی ۲ گلوگاه با بیشترین اثر مالی در «{workspace['name']}» تمرکز کنید:"
-        ]
-        for idx, an in enumerate(top_list, start=1):
-            ans_parts.append(
-                f"{to_persian_digits(idx)}. **{an['metric_title']}** ({an['formatted_actual']}؛ انحراف {format_percent_signed(an['change_percent'])}): {an['root_cause_summary']}"
-            )
-        if linked_corr:
-            ans_parts.append(f"🔗 تطبیق با پیام تیم: {linked_corr['root_cause_insight']}")
-        answer_text = "\n".join(ans_parts)
-    else:
-        drivers_txt = ""
-        if focus["root_cause_drivers"]:
-            d0 = focus["root_cause_drivers"][0]
-            drivers_txt = f"\n- **بیشترین اثر از بخش:** «{d0['segment']}» (تغییر {format_percent_signed(d0['delta_percent'])})."
-        corr_txt = f"\n- **تطبیق با پیام تیم:** {linked_corr['root_cause_insight']}" if linked_corr else ""
-        z_focus_txt = to_persian_digits(f"{focus['z_score']:+.2f}")
-        answer_text = (
-            f"تحلیل مستند شاخص **«{focus['title']}»**:\n"
-            f"- **مقدار فعلی:** {focus['formatted_value']} در برابر میانگین نرمال {focus['formatted_baseline']} "
-            f"(انحراف **{format_percent_signed(focus['change_percent'])}** و `Z-Score = {z_focus_txt}`).\n"
-            f"- **ریشه اصلی:** {focus['why_short']}"
-            f"{drivers_txt}{corr_txt}"
-        )
-
-    key_numbers = [
-        {"label": focus["title"], "value": focus["formatted_value"]},
-        {"label": "میانگین عادی", "value": focus["formatted_baseline"]},
-        {"label": "میزان انحراف", "value": format_percent_signed(focus["change_percent"])},
-        {"label": "امتیاز سلامت کسب‌وکار", "value": f"{to_persian_digits(evaluation['health']['score'])} از ۱۰۰"},
-    ]
     badges = [focus["evidence_badge"]]
     if linked_corr:
         badges.append(linked_corr["evidence_badge"])
 
-    team = workspace.get("team_members", [])
-    default_assignee = team[0]["name"] if team else "مدیر عملیات"
-    act_title = (
-        linked_corr["suggested_action"]["title"]
-        if linked_corr
-        else f"بررسی و اصلاح فوری ناهنجاری «{focus['title']}»"
-    )
-    proposed = {
-        "title": act_title,
-        "description": focus["why_short"],
-        "category": linked_corr["suggested_action"]["category"] if linked_corr else "عملیات",
-        "impact_score": 9 if focus["status"] == "CRITICAL" else 7,
-        "urgency_score": 9 if focus["status"] == "CRITICAL" else 7,
-        "assignee_name": linked_corr["suggested_action"]["assignee_name"] if linked_corr else default_assignee,
-        "draft_message": build_three_tone_drafts(act_title, default_assignee, focus["evidence_badge"])["formal"],
-    }
+    # Intent 1: Financial Risk & Cost Ranking
+    if is_financial_q and not kpi_key:
+        ranked = sorted(open_actions, key=lambda a: float(a.get("financial_impact_toman", 0)), reverse=True)
+        lines = [
+            f"### برآورد ریسک مالی فعال در «{workspace['name']}»",
+            f"مجموع اثر مالی اقدامات بازِ اولویت‌دار برابر **{format_toman(total_financial_risk)}** است. بزرگ‌ترین گلوگاه‌ها به ترتیب اثر ریالی:",
+        ]
+        for idx, act in enumerate(ranked[:3], start=1):
+            lines.append(
+                f"{to_persian_digits(idx)}. **{act['title']}** — اثر مالی: **{format_toman(act['financial_impact_toman'])}** (مسئول: {act['assignee_name']} · زمان اجرا: {to_persian_digits(act['estimated_minutes'])} دقیقه)"
+            )
+        if correlations:
+            lines.append(f"\n🔗 **همبستگی تاییدشده با پیام تیم:** {correlations[0]['root_cause_insight']}")
+        answer_text = "\n".join(lines)
+        key_numbers = [
+            {"label": "جمع اثر مالی ریسک‌های باز", "value": format_toman(total_financial_risk)},
+            {"label": "بیشترین ریسک منفرد", "value": format_toman(ranked[0]["financial_impact_toman"]) if ranked else "—"},
+            {"label": "تعداد بحران‌های فوری", "value": f"{to_persian_digits(evaluation['health']['critical_count'])} مورد"},
+            {"label": "شاخص کلیدی در خطر", "value": focus["formatted_value"]},
+        ]
+        follow_ups = [
+            "برنامه ضربتی ۴۸ ساعته برای کنترل این ریسک‌ها بده",
+            f"چرا شاخص «{focus['title']}» افت کرده است؟",
+            "اگر ۱۵٪ تخفیف بدیم روی سودآوری چه اثری می‌ذاره؟",
+        ]
+        top_act = ranked[0] if ranked else None
+        proposed = (
+            {
+                "title": top_act["title"],
+                "description": top_act["description"],
+                "category": top_act["category"],
+                "impact_score": top_act["impact_score"],
+                "urgency_score": top_act["urgency_score"],
+                "assignee_name": top_act["assignee_name"],
+                "draft_message": (top_act.get("draft_messages") or {}).get("firm")
+                or build_three_tone_drafts(top_act["title"], top_act["assignee_name"], top_act["rationale"])["firm"],
+            }
+            if top_act
+            else None
+        )
+
+    # Intent 2: 48-Hour / 1-Hour Time-Boxed Action Plan
+    elif is_plan_q and not kpi_key:
+        ranked = open_actions[:3]
+        total_mins = sum(int(a.get("estimated_minutes", 20)) for a in ranked)
+        slots = ["گام ۱ (همین الان — فوری)", "گام ۲ (تا ۲ ساعت آینده)", "گام ۳ (تا پایان امروز)"]
+        lines = [
+            f"### برنامه اجرایی ضربتی برای «{workspace['name']}»",
+            f"با صرف فقط **{to_persian_digits(total_mins)} دقیقه** هماهنگی، می‌توانید جلوی **{format_toman(sum(a.get('financial_impact_toman', 0) for a in ranked))}** زیان بالقوه را بگیرید:",
+        ]
+        for idx, act in enumerate(ranked):
+            lines.append(
+                f"- **{slots[idx]}:** {act['title']} ← مسئول: **{act['assignee_name']}** ({act['assignee_role']}) · اثر: {format_toman(act['financial_impact_toman'])}"
+            )
+        if not ranked and anomalies:
+            for idx, an in enumerate(anomalies[:2], start=1):
+                lines.append(f"{to_persian_digits(idx)}. رفع ناهنجاری **{an['metric_title']}** ({format_percent_signed(an['change_percent'])}): {an['root_cause_summary']}")
+        answer_text = "\n".join(lines)
+        key_numbers = [
+            {"label": "زمان کل هماهنگی", "value": f"{to_persian_digits(total_mins)} دقیقه"},
+            {"label": "ارزش مالی قابل نجات", "value": format_toman(sum(a.get("financial_impact_toman", 0) for a in ranked))},
+            {"label": "اقدامات فوری باز", "value": f"{to_persian_digits(len(ranked))} اقدام"},
+            {"label": "بحران‌های فعال", "value": f"{to_persian_digits(evaluation['health']['critical_count'])} مورد"},
+        ]
+        follow_ups = [
+            "بیشترین ریسک مالی کجاست؟",
+            "پیام‌های تیم چه ارتباطی با افت شاخص‌ها دارند؟",
+            f"جزئیات تفکیک کانال «{focus['title']}» چطور است؟",
+        ]
+        top_act = ranked[0] if ranked else None
+        proposed = (
+            {
+                "title": top_act["title"],
+                "description": top_act["description"],
+                "category": top_act["category"],
+                "impact_score": 10,
+                "urgency_score": 10,
+                "assignee_name": top_act["assignee_name"],
+                "draft_message": (top_act.get("draft_messages") or {}).get("firm")
+                or build_three_tone_drafts(top_act["title"], top_act["assignee_name"])["firm"],
+            }
+            if top_act
+            else None
+        )
+
+    # Intent 3: Inline What-If / Discount / FX Shock Question
+    elif is_sim_q and not kpi_key:
+        disc = 15.0 if "تخفیف" in q else 0.0
+        shock = 20.0 if ("ارز" in q or "دلار" in q or "تورم" in q) else 0.0
+        sim = run_what_if_simulation(metrics, cost_shock_pct=shock, discount_pct=disc, conversion_boost_pct=15.0)
+        scenario_desc = (
+            f"اعمال {to_persian_digits(int(disc))}٪ تخفیف"
+            if disc
+            else (f"شوک {to_persian_digits(int(shock))}٪ هزینه/ارز" if shock else "بهبود ۱۵٪ نرخ تبدیل")
+        )
+        answer_text = (
+            f"### شبیه‌سازی سریع سناریوی «{scenario_desc}»\n"
+            f"- **درآمد ۳۰ روزه پیش‌بینی‌شده:** {sim['projected']['formatted_revenue']} (تغییر: {sim['deltas']['formatted_revenue_diff']})\n"
+            f"- **سود خالص پیش‌بینی‌شده:** {sim['projected']['formatted_profit']} (حاشیه سود: **{to_persian_digits(sim['projected']['profit_margin_pct'])}٪**)\n"
+            f"- **نقدینگی آزاد ۳۰ روزه:** {sim['projected']['formatted_cashflow']}\n"
+            f"- **توصیه مدیریار:** به‌جای تخفیف سراسری، اول خطای قیف فروش/درگاه را برطرف کنید تا بدون فرسایش حاشیه سود، درآمد بازیابی شود."
+        )
+        key_numbers = [
+            {"label": "سود پیش‌بینی ۳۰ روزه", "value": sim["projected"]["formatted_profit"]},
+            {"label": "حاشیه سود جدید", "value": f"{to_persian_digits(sim['projected']['profit_margin_pct'])}٪"},
+            {"label": "تغییر سود", "value": sim["deltas"]["formatted_profit_diff"]},
+            {"label": "نقدینگی ۳۰ روزه", "value": sim["projected"]["formatted_cashflow"]},
+        ]
+        follow_ups = [
+            "برنامه ضربتی ۴۸ ساعته بده",
+            "بیشترین ریسک مالی امروز چقدر است؟",
+            f"چرا شاخص «{focus['title']}» تغییر کرده است؟",
+        ]
+        proposed = {
+            "title": "اجرای تخفیف هدفمند صرفاً برای سبدهای پرحاشیه + رفع گلوگاه تبدیل",
+            "description": f"بر اساس شبیه‌سازی ({scenario_desc})، حفظ حاشیه سود {to_persian_digits(sim['projected']['profit_margin_pct'])}٪ اولویت دارد.",
+            "category": "فروش",
+            "impact_score": 8,
+            "urgency_score": 8,
+            "assignee_name": default_assignee,
+            "draft_message": build_three_tone_drafts("بازنگری سیاست تخفیف و قیمت‌گذاری این هفته", default_assignee)["formal"],
+        }
+
+    # Intent 4: Team Messages & Cross-Source Correlation
+    elif is_team_q and not kpi_key and correlations:
+        lines = [
+            f"### تطبیق پیام‌های پراکنده تیم با اعداد «{workspace['name']}»",
+            f"**{to_persian_digits(len(correlations))} پیوند علّی مستقیم** بین گزارش‌های تیم و ناهنجاری‌های عددی شناسایی شد:",
+        ]
+        for idx, c in enumerate(correlations[:3], start=1):
+            lines.append(
+                f"{to_persian_digits(idx)}. **{c['kpi_title']} ({format_percent_signed(c['metric_change_percent'])}) ← پیام {c['linked_sender']}:**\n   {c['root_cause_insight']}"
+            )
+        answer_text = "\n".join(lines)
+        key_numbers = [
+            {"label": "پیوندهای کشف‌شده", "value": f"{to_persian_digits(len(correlations))} مورد"},
+            {"label": "بالاترین اطمینان تطبیق", "value": f"{to_persian_digits(correlations[0]['confidence'])}٪"},
+            {"label": "شاخص متأثر اصلی", "value": correlations[0]["kpi_title"]},
+            {"label": "انحراف ثبت‌شده", "value": format_percent_signed(correlations[0]["metric_change_percent"])},
+        ]
+        badges = [c["evidence_badge"] for c in correlations[:2]]
+        follow_ups = [
+            "برنامه ضربتی ۴۸ ساعته بده",
+            "بیشترین ریسک مالی کجاست؟",
+            f"جزئیات شاخص «{correlations[0]['kpi_title']}» چیست؟",
+        ]
+        sa = correlations[0]["suggested_action"]
+        proposed = {
+            "title": sa["title"],
+            "description": correlations[0]["root_cause_insight"],
+            "category": sa["category"],
+            "impact_score": sa["impact_score"],
+            "urgency_score": sa["urgency_score"],
+            "assignee_name": sa["assignee_name"],
+            "draft_message": build_three_tone_drafts(sa["title"], sa["assignee_name"], correlations[0]["evidence_badge"])["firm"],
+        }
+
+    # Intent 5 & 6: Deep KPI Root-Cause Breakdown (Click-to-Ask "چرا؟" or KPI question)
+    else:
+        drivers_lines = []
+        for d in focus["root_cause_drivers"][:3]:
+            drivers_lines.append(
+                f"  - **{d['segment']}:** تغییر {format_percent_signed(d['delta_percent'])} نسبت به میانگین عادی"
+            )
+        drivers_block = ("\n- **تفکیک عوامل مؤثر (Drivers):**\n" + "\n".join(drivers_lines)) if drivers_lines else ""
+        corr_txt = f"\n- **تایید از پیام تیم ({linked_corr['linked_sender']}):** {linked_corr['root_cause_insight']}" if linked_corr else ""
+        z_focus_txt = to_persian_digits(f"{focus['z_score']:+.2f}")
+        answer_text = (
+            f"### تحلیل ریشه‌ای شاخص «{focus['title']}»\n"
+            f"- **وضعیت عددی:** مقدار فعلی **{focus['formatted_value']}** در برابر میانگین نرمال **{focus['formatted_baseline']}** "
+            f"(انحراف **{format_percent_signed(focus['change_percent'])}** و `Z-Score = {z_focus_txt}`).\n"
+            f"- **علت اصلی:** {focus['why_short']}"
+            f"{drivers_block}{corr_txt}"
+        )
+        key_numbers = [
+            {"label": focus["title"], "value": focus["formatted_value"]},
+            {"label": "میانگین بازه نرمال", "value": focus["formatted_baseline"]},
+            {"label": "درصد انحراف", "value": format_percent_signed(focus["change_percent"])},
+            {"label": "امتیاز آماری Z-Score", "value": z_focus_txt},
+        ]
+        follow_ups = [
+            "برنامه ضربتی ۴۸ ساعته برای رفع این بحران بده",
+            "بیشترین ریسک مالی امروز چقدر است؟",
+            "پیام‌های تیم چه ارتباطی با این افت دارند؟",
+        ]
+        act_title = (
+            linked_corr["suggested_action"]["title"]
+            if linked_corr
+            else f"بررسی و اصلاح فوری ناهنجاری «{focus['title']}»"
+        )
+        assignee = linked_corr["suggested_action"]["assignee_name"] if linked_corr else default_assignee
+        proposed = {
+            "title": act_title,
+            "description": focus["why_short"],
+            "category": linked_corr["suggested_action"]["category"] if linked_corr else "عملیات",
+            "impact_score": 9 if focus["status"] == "CRITICAL" else 7,
+            "urgency_score": 9 if focus["status"] == "CRITICAL" else 7,
+            "assignee_name": assignee,
+            "draft_message": build_three_tone_drafts(act_title, assignee, focus["evidence_badge"])["firm"],
+        }
 
     return {
         "answer": answer_text,
         "key_numbers": key_numbers,
         "evidence_badges": badges,
+        "follow_up_questions": follow_ups[:3],
         "proposed_action": proposed,
         "mode": mode,
+        "model": used_model,
         "fallback_reason": fallback_reason,
         "privacy_masked": privacy_masked,
     }
@@ -527,7 +746,7 @@ async def generate_simulator_advice(
         "بر اساس این ارقام دقیق، یک جمع‌بندی کوتاه مدیریتی و برنامه نجات/بهینه‌سازی ۳ مرحله‌ای در JSON برگردان:\n"
         '{"ai_summary": "...", "rescue_plan": [{"step": 1, "title": "...", "expected_impact": "...", "urgency": "فوری|بالا"}]}'
     )
-    llm_res, mode, fallback_reason, privacy_masked = await _call_structured_llm(
+    llm_res, mode, fallback_reason, privacy_masked, used_model = await _call_structured_llm(
         SimulatorAdviceLLM, prompt, workspace
     )
 
@@ -536,11 +755,11 @@ async def generate_simulator_advice(
             "ai_summary": llm_res.ai_summary,
             "rescue_plan": [s.model_dump() for s in llm_res.rescue_plan],
             "mode": mode,
+            "model": used_model,
             "fallback_reason": fallback_reason,
             "privacy_masked": privacy_masked,
         }
 
-    # Deterministic smart rescue plan tailored to the exact slider deltas
     inp = sim_result["inputs"]
     proj = sim_result["projected"]
     deltas = sim_result["deltas"]
@@ -599,7 +818,7 @@ async def generate_simulator_advice(
         plan.append(
             {
                 "step": len(plan) + 1,
-                "title": "تخصیص مجدد بودجه تبلیغات به کانال‌های با ROAS بالاتر از ۴x",
+                "title": "تخصیص مجدد بودجه تبلیغات به کانال‌های با بازگشت سرمایه بالاتر",
                 "expected_impact": "بهبود ۱۰ تا ۱۸ درصدی بازگشت سرمایه بازاریابی",
                 "urgency": "متوسط",
             }
@@ -609,6 +828,7 @@ async def generate_simulator_advice(
         "ai_summary": summary,
         "rescue_plan": plan[:3],
         "mode": mode,
+        "model": used_model,
         "fallback_reason": fallback_reason,
         "privacy_masked": privacy_masked,
     }
@@ -694,7 +914,7 @@ def build_executive_report(
     exec_summary = (
         brief["headline"]
         if brief
-        else f"وضعیت کلی «{workspace['name']}» در تاریخ {j_date} با امتیاز سلامت {to_persian_digits(health['score'])} از ۱۰۰ ارزیابی شد."
+        else f"گزارش وضعیت «{workspace['name']}» در تاریخ {j_date} شامل {to_persian_digits(health['critical_count'])} بحران فوری و {to_persian_digits(health['warning_count'])} هشدار فعال است."
     )
     outlook = (
         brief["focus_of_day"]
@@ -712,9 +932,9 @@ def build_executive_report(
         for a in approved_actions
     )
     markdown = (
-        f"# {p_label} — {workspace['name']}\n"
-        f"**تاریخ:** {j_date} | **امتیاز سلامت:** {to_persian_digits(health['score'])}/۱۰۰ ({health['status_fa']}) | "
-        f"**کیفیت داده:** {to_persian_digits(workspace['data_quality_score'])}/۱۰۰\n\n"
+        f"# {p_label} — {workspace['name']} (مدیریار)\n"
+        f"**تاریخ:** {j_date} | **کیفیت داده:** {to_persian_digits(workspace['data_quality_score'])}/۱۰۰ | "
+        f"**بحران‌های فعال:** {to_persian_digits(health['critical_count'])} مورد\n\n"
         f"## خلاصه اجرایی\n{exec_summary}\n\n"
         f"## جدول وضعیت شاخص‌های کلیدی (KPI)\n"
         f"| شاخص | مقدار فعلی | میانگین عادی | تغییر | Z-Score |\n"
@@ -726,10 +946,10 @@ def build_executive_report(
     )
 
     whatsapp_summary = (
-        f"📑 *{p_label} — {workspace['name']}* ({j_date})\n"
-        f"امتیاز سلامت: *{to_persian_digits(health['score'])}/۱۰۰* ({health['status_fa']})\n\n"
+        f"📑 {p_label} — {workspace['name']} ({j_date})\n"
+        f"کیفیت داده: {to_persian_digits(workspace['data_quality_score'])}/۱۰۰ | بحران‌های فعال: {to_persian_digits(health['critical_count'])} مورد\n\n"
         f"{exec_summary}\n\n"
-        f"*مهم‌ترین اقدامات:*\n"
+        f"مهم‌ترین اقدامات:\n"
         + "\n".join(f"• {a['title']} ({a['assignee']})" for a in approved_actions[:3])
         + f"\n\n🎯 {outlook}"
     )

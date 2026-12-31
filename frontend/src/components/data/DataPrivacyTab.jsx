@@ -157,7 +157,7 @@ export default function DataPrivacyTab({
     iran_weekend_aware: workspace?.iran_weekend_aware ?? true,
     privacy_masking: workspace?.privacy_masking ?? true,
     anomaly_sensitivity: workspace?.anomaly_sensitivity ?? 1.8,
-    ai_model: 'gpt-4o-mini',
+    ai_model: 'gpt-6.1-terra',
   })
   const [savingSettings, setSavingSettings] = useState(false)
   const [settingsSavedMsg, setSettingsSavedMsg] = useState('')
@@ -168,7 +168,7 @@ export default function DataPrivacyTab({
   const [showAiTest, setShowAiTest] = useState(false)
   const [aiTestForm, setAiTestForm] = useState({
     base_url: 'https://api.avalai.ir/v1',
-    model: 'gpt-4o-mini',
+    model: 'gpt-6.1-terra',
     api_key: '',
   })
   const [aiTesting, setAiTesting] = useState(false)
@@ -286,7 +286,7 @@ export default function DataPrivacyTab({
       })
       setSimResult({ type: 'simulated', data: res })
       triggerRefresh(res)
-      onNotify?.('بحران تستی تزریق شد و امتیاز سلامت به‌روزرسانی گردید.')
+      onNotify?.('بحران تستی تزریق شد و کارت اقدام فوری ساخته شد.')
     } catch (err) {
       setErrorBanner(`خطا در تزریق بحران تستی: ${err.message}`)
     } finally {
@@ -669,9 +669,6 @@ export default function DataPrivacyTab({
                     'ناهنجاری جدید روی شاخص انتخابی ثبت شد.'}
                   {simResult.data?.created_action?.title
                     ? ` · اقدام خودکار ساخته‌شده: «${simResult.data.created_action.title}»`
-                    : ''}
-                  {simResult.data?.health?.score !== undefined
-                    ? ` · امتیاز سلامت جدید: ${toFaDigits(simResult.data.health.score)} از ۱۰۰`
                     : ''}
                 </p>
               </>

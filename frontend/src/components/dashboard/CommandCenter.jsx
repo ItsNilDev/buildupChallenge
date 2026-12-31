@@ -1,10 +1,15 @@
 import React from 'react'
 import {
+  AlertOctagon,
+  AlertTriangle,
   ArrowLeft,
   Check,
   CheckCircle2,
   Clock,
+  Flame,
+  Loader2,
   MessageSquare,
+  RotateCcw,
   ShieldCheck,
   User,
   Zap,
@@ -15,7 +20,6 @@ import {
   getPriorityMeta,
   toFaDigits,
 } from '../../utils/format'
-import HealthGauge from './HealthGauge'
 import KpiCard from './KpiCard'
 import MorningBriefCard from './MorningBriefCard'
 import TeamContextCorrelator from './TeamContextCorrelator'
@@ -38,36 +42,73 @@ export default function CommandCenter({
 }) {
   if (!overview) {
     return (
-      <div className="grid lg:grid-cols-12 gap-5 animate-pulse">
-        <div className="lg:col-span-4 h-72 rounded-3xl bg-slate-200/70 dark:bg-slate-800/50" />
-        <div className="lg:col-span-8 h-72 rounded-3xl bg-slate-200/70 dark:bg-slate-800/50" />
+      <div className="space-y-5 animate-pulse">
+        <div className="h-64 rounded-3xl bg-slate-200/70 dark:bg-slate-800/50" />
+        <div className="grid sm:grid-cols-3 gap-4">
+          <div className="h-44 rounded-2xl bg-slate-200/70 dark:bg-slate-800/50" />
+          <div className="h-44 rounded-2xl bg-slate-200/70 dark:bg-slate-800/50" />
+          <div className="h-44 rounded-2xl bg-slate-200/70 dark:bg-slate-800/50" />
+        </div>
       </div>
     )
   }
 
   const topActions = (overview.top_actions || []).slice(0, 3)
+  const criticalCount = overview.health?.critical_count ?? 0
+  const warningCount = overview.health?.warning_count ?? 0
+  const completedCount = overview.health?.completed_urgent_today ?? 0
 
   return (
     <div className="space-y-6">
-      {/* TOP ROW: Health Gauge + 10-Second Morning Brief */}
-      <section className="grid lg:grid-cols-12 gap-5">
-        <div className="lg:col-span-4">
-          <HealthGauge
-            health={overview.health}
-            dataQualityScore={overview.workspace?.data_quality_score ?? 96}
-            onSimulateCrisis={onSimulateCrisis}
-            onResetScenario={onResetScenario}
-            simulating={simulatingCrisis}
-          />
+      {/* Compact Executive Alert & Live Demo Strip (replaces Health Score Gauge cleanly) */}
+      <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-white/95 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800/90 px-4 py-3 shadow-xs">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-500/10 text-rose-600 dark:text-rose-300 border border-rose-500/25 text-xs font-extrabold tabular-nums">
+            <AlertOctagon className="w-3.5 h-3.5" />
+            {toFaDigits(criticalCount)} بحران فوری
+          </span>
+          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/25 text-xs font-extrabold tabular-nums">
+            <AlertTriangle className="w-3.5 h-3.5" />
+            {toFaDigits(warningCount)} هشدار فعال
+          </span>
+          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25 text-xs font-extrabold tabular-nums">
+            <CheckCircle2 className="w-3.5 h-3.5" />
+            {toFaDigits(completedCount)} اقدام تکمیل‌شده امروز
+          </span>
         </div>
-        <div className="lg:col-span-8">
-          <MorningBriefCard
-            brief={overview.brief}
-            onRegenerate={onRegenerateBrief}
-            regenerating={regeneratingBrief}
-            onNotify={onNotify}
-          />
+
+        <div className="flex items-center gap-2">
+          <button
+            onClick={onSimulateCrisis}
+            disabled={simulatingCrisis}
+            className="px-3 py-1.5 rounded-xl bg-rose-500/12 hover:bg-rose-500/20 text-rose-600 dark:text-rose-300 border border-rose-500/30 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
+          >
+            {simulatingCrisis ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Flame className="w-3.5 h-3.5" />
+            )}
+            تزریق بحران تستی
+          </button>
+          <button
+            onClick={onResetScenario}
+            title="بازنشانی سناریوی دمو"
+            className="px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 text-xs font-bold flex items-center gap-1 transition cursor-pointer"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            بازنشانی
+          </button>
         </div>
+      </section>
+
+      {/* TOP ROW: Full-width 10-Second Morning Brief */}
+      <section>
+        <MorningBriefCard
+          brief={overview.brief}
+          onRegenerate={onRegenerateBrief}
+          regenerating={regeneratingBrief}
+          onNotify={onNotify}
+        />
       </section>
 
       {/* MIDDLE ROW: KPI Grid with Sparklines & Click-to-Ask "چرا؟" */}
@@ -75,7 +116,7 @@ export default function CommandCenter({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="text-base font-extrabold text-slate-900 dark:text-white">
-              نبض شاخص‌های کلیدی (KPIs)
+              شاخص‌های کلیدی عملکرد (KPIs)
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
               روی دکمه «چرا؟» کنار هر عدد کلیک کنید تا علت دقیق انحراف با مدرک آماری باز شود.
@@ -114,7 +155,7 @@ export default function CommandCenter({
                 ۳ اقدام فوری امروز (Review-First)
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                با تأیید یا تکمیل هر اقدام، امتیاز سلامت کسب‌وکار زنده به‌روزرسانی می‌شود.
+                تصمیم‌های اولویت‌بندی‌شده بر پایه اثر مالی و فوریت اجرایی.
               </p>
             </div>
             <button
