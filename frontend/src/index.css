@@ -2,47 +2,78 @@
 
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
+/* =========================================================
+   ModirYar (مدیر‌یار) — Unified RTL Executive Design System
+   Prototype Light-Canvas + Deep-Navy Sidebar refined with unslop
+   ========================================================= */
+
 :root {
-  font-family: "Vazirmatn", system-ui, -apple-system, sans-serif;
-  color-scheme: light;
+  --font-fa: "Vazirmatn", system-ui, -apple-system, Tahoma, sans-serif;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+
+  /* Tinted Graphite-Ink Light Ramp (Default Prototype Template) */
+  --bg-page: #f4f6f9;
+  --bg-card: #ffffff;
+  --bg-raised: #f8fafc;
+  --bg-sidebar: #0f172a;
+  --bg-sidebar-raised: #1e293b;
+
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --text-muted: #64748b;
+
+  --border-hairline: rgba(15, 23, 42, 0.09);
+  --border-strong: rgba(15, 23, 42, 0.16);
+
+  /* Single Cobalt Accent + Toned Semantics */
+  --accent: #2563eb;
+  --accent-hover: #1d4ed8;
+  --accent-soft: #eff6ff;
+  --accent-border: #bfdbfe;
+
+  --sem-good: #059669;
+  --sem-good-bg: #ecfdf5;
+  --sem-good-border: #a7f3d0;
+
+  --sem-warn: #d97706;
+  --sem-warn-bg: #fffbeb;
+  --sem-warn-border: #fde68a;
+
+  --sem-bad: #dc2626;
+  --sem-bad-bg: #fef2f2;
+  --sem-bad-border: #fecaca;
 }
 
-[data-theme="dark"] {
-  color-scheme: dark;
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+button,
+input,
+select,
+textarea,
+svg text {
+  font-family: var(--font-fa);
+  letter-spacing: 0;
 }
 
 body {
-  font-family: "Vazirmatn", system-ui, -apple-system, sans-serif;
+  margin: 0;
   direction: rtl;
-  background-color: #f8fafc;
-  color: #0f172a;
-  transition: background-color 0.2s ease, color 0.2s ease;
-}
-
-[data-theme="dark"] body {
-  background-color: #060b16;
-  color: #f1f5f9;
+  background-color: var(--bg-page);
+  color: var(--text-primary);
+  font-size: 14px;
+  line-height: 1.65;
+  -webkit-font-smoothing: antialiased;
 }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
 
-/* Executive ambient background mesh */
-.executive-grid-bg {
-  background-image:
-    radial-gradient(at 85% 5%, rgba(245, 158, 11, 0.08) 0px, transparent 42%),
-    radial-gradient(at 15% 15%, rgba(6, 182, 212, 0.07) 0px, transparent 40%);
-}
-
-[data-theme="dark"] .executive-grid-bg {
-  background-image:
-    radial-gradient(at 85% 4%, rgba(245, 158, 11, 0.11) 0px, transparent 42%),
-    radial-gradient(at 12% 18%, rgba(6, 182, 212, 0.09) 0px, transparent 45%),
-    radial-gradient(at 50% 100%, rgba(16, 185, 129, 0.05) 0px, transparent 45%);
-}
-
-/* Subtle custom scrollbars */
+/* Custom subtle scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -51,67 +82,120 @@ body {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.3);
+  background: rgba(100, 116, 139, 0.28);
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(148, 163, 184, 0.5);
+  background: rgba(100, 116, 139, 0.48);
 }
 
-/* Range slider styling */
+/* Clean Range Sliders */
 input[type="range"].exec-slider {
   -webkit-appearance: none;
   appearance: none;
   height: 6px;
   border-radius: 9999px;
-  background: rgba(148, 163, 184, 0.25);
+  background: #e2e8f0;
   outline: none;
 }
-
 input[type="range"].exec-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 18px;
-  height: 18px;
+  width: 16px;
+  height: 16px;
   border-radius: 9999px;
-  background: #f59e0b;
-  border: 2px solid #fffbeb;
-  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.25);
+  background: #2563eb;
+  border: 2px solid #ffffff;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.25);
   cursor: pointer;
-  transition: transform 0.15s ease;
 }
 
-input[type="range"].exec-slider::-webkit-slider-thumb:hover {
-  transform: scale(1.12);
+/* Iran 31-Province Interactive SVG Map */
+.iran-map-svg {
+  width: 100%;
+  height: auto;
+  max-height: 410px;
+  display: block;
 }
 
-/* Markdown styles */
+.iran-province-path {
+  stroke: #ffffff;
+  stroke-width: 1.1;
+  transition: fill 160ms var(--ease-out), stroke 160ms var(--ease-out);
+  cursor: pointer;
+}
+
+.iran-province-path.prov-inactive {
+  fill: #e8eef5;
+}
+.iran-province-path.prov-inactive:hover {
+  fill: #dbe4ef;
+}
+.iran-province-path.prov-ok {
+  fill: #d1fae5;
+}
+.iran-province-path.prov-ok:hover {
+  fill: #a7f3d0;
+}
+.iran-province-path.prov-warning {
+  fill: #fef3c7;
+}
+.iran-province-path.prov-warning:hover {
+  fill: #fde68a;
+}
+.iran-province-path.prov-critical {
+  fill: #fee2e2;
+}
+.iran-province-path.prov-critical:hover {
+  fill: #fecaca;
+}
+.iran-province-path.prov-selected {
+  stroke: #1d4ed8;
+  stroke-width: 2.2;
+}
+
+.map-water-label {
+  fill: #94a3b8;
+  font-size: 11px;
+  font-weight: 500;
+  pointer-events: none;
+}
+
+.map-pin-group {
+  cursor: pointer;
+}
+
+/* Markdown styles inside Analyst */
 .markdown-body p {
   margin: 0.35rem 0;
+  line-height: 1.7;
 }
 .markdown-body h1,
 .markdown-body h2,
 .markdown-body h3 {
-  font-weight: 700;
-  margin-top: 0.6rem;
+  font-weight: 600;
+  margin-top: 0.5rem;
   margin-bottom: 0.35rem;
+  color: #0f172a;
 }
 .markdown-body ul,
 .markdown-body ol {
-  padding-right: 1.25rem;
-  margin: 0.4rem 0;
+  padding-inline-start: 1.25rem;
+  margin: 0.35rem 0;
   list-style-type: disc;
 }
 .markdown-body li {
   margin: 0.2rem 0;
 }
 .markdown-body strong {
-  font-weight: 700;
+  font-weight: 600;
+  color: #0f172a;
 }
 .markdown-body code {
-  background: rgba(148, 163, 184, 0.18);
+  background: #f1f5f9;
+  color: #1e293b;
   padding: 0.1rem 0.35rem;
-  border-radius: 0.35rem;
+  border-radius: 4px;
   font-size: 0.85em;
   direction: ltr;
   display: inline-block;

@@ -1,56 +1,59 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { CheckCircle2, Info, ShieldAlert, X } from 'lucide-react'
-import { api, getApiSource, onApiSourceChange } from './api'
-import LandingScreen from './components/layout/LandingScreen'
+import { api } from './api'
 import Sidebar from './components/layout/Sidebar'
 import TopBar from './components/layout/TopBar'
-import {
-  DataPrivacyFallbackView,
-  ReportsFallbackView,
-} from './components/layout/ModuleFallback'
-import CommandCenter from './components/dashboard/CommandCenter'
-import MetricsPage from './components/metrics/MetricsPage'
-import ActionsPage from './components/actions/ActionsPage'
+import OverviewView from './components/ops/OverviewView'
+import MessagesAlertsView from './components/ops/MessagesAlertsView'
+import ShipmentsMapView from './components/ops/ShipmentsMapView'
+import EntryStudioView from './components/ops/EntryStudioView'
+import FinanceChecksView from './components/ops/FinanceChecksView'
+import InventorySalesView from './components/ops/InventorySalesView'
+import ActionsCenterView from './components/ops/ActionsCenterView'
+import AnalyticsHubView from './components/ops/AnalyticsHubView'
 import MessageDraftModal from './components/actions/MessageDraftModal'
-import SimulatorPage from './components/simulator/SimulatorPage'
 import AnalystDrawer from './components/analyst/AnalystDrawer'
-import { toFaDigits } from './utils/format'
+import ReportsTab from './components/reports/ReportsTab'
+import DataPrivacyTab from './components/data/DataPrivacyTab'
 
-// Auto-mount Part 3 components cleanly as soon as `feat/data-report-demo` merges (zero merge conflicts!)
-const reportsGlob = import.meta.glob('./components/reports/ReportsTab.jsx', { eager: true })
-const dataGlob = import.meta.glob('./components/data/DataPrivacyTab.jsx', { eager: true })
-const ExternalReportsTab = Object.values(reportsGlob)[0]?.default || null
-const ExternalDataPrivacyTab = Object.values(dataGlob)[0]?.default || null
+const VIEW_TITLES = {
+  overview: 'داشبورد',
+  messages: 'پیام‌ها و هشدارها',
+  shipments: 'مرسولات سراسر ایران',
+  entry: 'ثبت و ورود اطلاعات',
+  finance: 'مالی و چک‌ها',
+  inventory: 'انبار و فروش',
+  actions: 'اقدامات و پیگیری‌ها',
+  analytics: 'تحلیل و گزارش PDF',
+  reports: 'تحلیل و گزارش PDF',
+  privacy: 'تنظیمات، فایل و حریم خصوصی',
+}
 
 export default function App() {
-  const [entered, setEntered] = useState(false)
-  const [activeTab, setActiveTab] = useState('dashboard')
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
+  const [activeTab, setActiveTab] = useState('overview')
+  const [entrySubTab, setEntrySubTab] = useState('cargo')
+  const [role, setRole] = useState('ceo')
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
-  const [theme, setTheme] = useState(() => {
-    if (typeof window === 'undefined') return 'dark'
-    return window.localStorage.getItem('modiryar-theme') || 'dark'
-  })
 
+  // Operational Prototype State (31-Province Shipments, Checks, Inventory, Alerts, Role Brief)
+  const [opsData, setOpsData] = useState(null)
+  const [focusedOpsActionId, setFocusedOpsActionId] = useState(null)
+
+  // ModirYar AI / Analytics State (3 Scenarios, Z-Score, Simulator, Smart Analyst, Reports, Privacy)
   const [workspaces, setWorkspaces] = useState([])
   const [activeWorkspaceId, setActiveWorkspaceId] = useState('kalamarket')
   const [overview, setOverview] = useState(null)
   const [metricsData, setMetricsData] = useState(null)
-  const [actionsData, setActionsData] = useState([])
+  const [aiActions, setAiActions] = useState([])
   const [selectedMetricKey, setSelectedMetricKey] = useState(null)
 
-  const [refreshing, setRefreshing] = useState(false)
-  const [regeneratingBrief, setRegeneratingBrief] = useState(false)
-  const [simulatingCrisis, setSimulatingCrisis] = useState(false)
-  const [apiSource, setApiSource] = useState(getApiSource())
-
-  // Modals & Drawers
-  const [messageModalAction, setMessageModalAction] = useState(null)
+  // Analyst Drawer & Modals
   const [analystOpen, setAnalystOpen] = useState(false)
   const [analystFocusedKpi, setAnalystFocusedKpi] = useState(null)
   const [analystMessages, setAnalystMessages] = useState([])
+  const [messageModalAction, setMessageModalAction] = useState(null)
 
-  // Toast notifications
+  const [refreshing, setRefreshing] = useState(false)
   const [toast, setToast] = useState(null)
 
   const notify = useCallback((message, type = 'info') => {
@@ -63,51 +66,68 @@ export default function App() {
     return () => clearTimeout(t)
   }, [toast])
 
+  // Keep clean Light theme (prototype default)
   useEffect(() => {
-    document.documentElement.setAttribute('data-theme', theme)
-    try {
-      window.localStorage.setItem('modiryar-theme', theme)
-    } catch {
-      // ignore
-    }
-  }, [theme])
-
-  useEffect(() => {
-    return onApiSourceChange(setApiSource)
+    document.documentElement.setAttribute('data-theme', 'light')
   }, [])
 
-  const loadWorkspaceData = useCallback(async (wsId) => {
-    setRefreshing(true)
-    try {
-      const [wsRes, ovRes, metRes, actRes, histRes] = await Promise.all([
-        api.getWorkspaces(),
-        api.getOverview(wsId),
-        api.getMetrics(wsId),
-        api.getActions(wsId),
-        api.getAnalystHistory(wsId).catch(() => ({ messages: [] })),
-      ])
-      setWorkspaces(wsRes.workspaces || [])
-      const resolvedId = wsId || ovRes?.workspace?.id || wsRes.active_workspace_id || 'kalamarket'
-      setActiveWorkspaceId(resolvedId)
-      setOverview(ovRes)
-      setMetricsData(metRes)
-      setActionsData(actRes.actions || ovRes.top_actions || [])
-      setAnalystMessages(histRes.messages || [])
-    } catch (err) {
-      notify(err.message || 'خطا در دریافت اطلاعات', 'error')
-    } finally {
-      setRefreshing(false)
-    }
-  }, [notify])
+  const loadAll = useCallback(
+    async (targetRole = role, targetWsId = activeWorkspaceId) => {
+      setRefreshing(true)
+      try {
+        const [opsRes, wsRes, ovRes, metRes, actRes, histRes] = await Promise.all([
+          api.getOpsDashboard(targetRole).catch(() => null),
+          api.getWorkspaces().catch(() => ({ workspaces: [] })),
+          api.getOverview(targetWsId).catch(() => null),
+          api.getMetrics(targetWsId).catch(() => null),
+          api.getActions(targetWsId).catch(() => ({ actions: [] })),
+          api.getAnalystHistory(targetWsId).catch(() => ({ messages: [] })),
+        ])
+        if (opsRes) setOpsData(opsRes)
+        if (wsRes?.workspaces) setWorkspaces(wsRes.workspaces)
+        const resolvedId = targetWsId || ovRes?.workspace?.id || wsRes?.active_workspace_id || 'kalamarket'
+        setActiveWorkspaceId(resolvedId)
+        if (ovRes) setOverview(ovRes)
+        if (metRes) setMetricsData(metRes)
+        if (actRes?.actions) setAiActions(actRes.actions)
+        if (histRes?.messages) setAnalystMessages(histRes.messages)
+      } catch (err) {
+        notify(err.message || 'خطا در دریافت داده‌ها', 'error')
+      } finally {
+        setRefreshing(false)
+      }
+    },
+    [role, activeWorkspaceId, notify]
+  )
 
-  async function handleEnterDemo(scenarioId = 'kalamarket') {
+  useEffect(() => {
+    loadAll('ceo', 'kalamarket')
+  }, [])
+
+  async function applyOpsMutation(res, fallbackMsg) {
+    const dash = res?.dashboard || (res?.health ? res : null)
+    if (dash) {
+      if (dash.role && dash.role !== role) {
+        const refreshed = await api.getOpsDashboard(role).catch(() => dash)
+        setOpsData(refreshed)
+      } else {
+        setOpsData(dash)
+      }
+    } else {
+      const refreshed = await api.getOpsDashboard(role).catch(() => null)
+      if (refreshed) setOpsData(refreshed)
+    }
+    const text = res?.message || res?.event_label || fallbackMsg
+    if (text) notify(text, 'success')
+  }
+
+  async function handleChangeRole(nextRole) {
+    setRole(nextRole)
     try {
-      await api.switchWorkspace(scenarioId).catch(() => {})
-    } finally {
-      setActiveWorkspaceId(scenarioId)
-      setEntered(true)
-      setActiveTab('dashboard')
-      loadWorkspaceData(scenarioId)
+      const opsRes = await api.getOpsDashboard(nextRole)
+      setOpsData(opsRes)
+    } catch (err) {
+      notify(err.message, 'error')
     }
   }
 
@@ -116,103 +136,143 @@ export default function App() {
     setSelectedMetricKey(null)
     try {
       await api.switchWorkspace(nextId)
-      await loadWorkspaceData(nextId)
+      await loadAll(role, nextId)
       const wsName = workspaces.find((w) => w.id === nextId)?.name || nextId
-      notify(`سناریوی فعال به «${wsName}» تغییر یافت.`, 'success')
+      notify(`سناریوی تحلیلی به «${wsName}» تغییر یافت`, 'success')
     } catch (err) {
       notify(err.message, 'error')
     }
   }
 
-  async function handleRegenerateBrief() {
-    setRegeneratingBrief(true)
+  // Operational Handlers
+  async function handleDeliverShipment(shipmentId) {
     try {
-      const res = await api.generateBriefing(activeWorkspaceId)
-      setOverview((prev) => (prev ? { ...prev, brief: res.brief } : prev))
-      notify('خلاصه صبحگاهی با آخرین داده‌ها و پیام‌های تیم بازتولید شد.', 'success')
+      const res = await api.updateShipment(shipmentId, { status: 'delivered', issue_note: '' })
+      await applyOpsMutation(res, 'تحویل مرسوله ثبت شد')
     } catch (err) {
       notify(err.message, 'error')
-    } finally {
-      setRegeneratingBrief(false)
     }
   }
 
-  async function handleSimulateAnomaly(payload = {}) {
-    setSimulatingCrisis(true)
+  async function handleUpdateShipment(shipmentId, payload) {
     try {
-      const res = await api.simulateAnomaly({
-        workspace_id: activeWorkspaceId,
-        drop_percent: 30,
-        ...payload,
-      })
-      await loadWorkspaceData(activeWorkspaceId)
-      notify(
-        'بحران تستی ثبت شد و اقدام فوری جدید به صف اضافه گردید.',
-        'warning'
-      )
+      const res = await api.updateShipment(shipmentId, payload)
+      await applyOpsMutation(res, 'جزئیات بار به‌روزرسانی شد')
     } catch (err) {
       notify(err.message, 'error')
-    } finally {
-      setSimulatingCrisis(false)
     }
   }
 
-  async function handleResetScenario() {
+  async function handleSubmitShipment(payload) {
     try {
-      await api.resetScenario(activeWorkspaceId)
-      await loadWorkspaceData(activeWorkspaceId)
-      notify('داده‌های سناریو به وضعیت اولیه بازنشانی شد.', 'success')
+      const res = await api.addShipmentEntry(payload)
+      await applyOpsMutation(res, 'مرسوله جدید ثبت شد و نقشه به‌روز گردید')
+      setActiveTab('shipments')
     } catch (err) {
       notify(err.message, 'error')
     }
   }
 
-  async function handleUpdateAction(actionId, patch) {
+  async function handleSubmitInvoice(payload) {
     try {
-      await api.updateAction(actionId, patch)
-      await loadWorkspaceData(activeWorkspaceId)
-      if (patch.status === 'DONE') {
-        notify('اقدام با موفقیت تکمیل شد و از صف باز خارج گردید.', 'success')
-      } else if (patch.status === 'APPROVED') {
-        notify('اقدام تأیید شد و در صف اجرا قرار گرفت.', 'success')
-      }
+      const res = await api.addInvoiceEntry(payload)
+      await applyOpsMutation(res, 'فاکتور ثبت شد')
     } catch (err) {
       notify(err.message, 'error')
     }
   }
 
-  async function handleCreateAction(payload) {
+  async function handleSubmitCheck(payload) {
     try {
-      await api.createAction({ workspace_id: activeWorkspaceId, ...payload })
-      await loadWorkspaceData(activeWorkspaceId)
-      notify('اقدام جدید با موفقیت به صف اقدامات اضافه شد.', 'success')
+      const res = await api.addCheckEntry(payload)
+      await applyOpsMutation(res, 'تراکنش مالی ثبت شد')
     } catch (err) {
       notify(err.message, 'error')
     }
   }
 
-  async function handleReprioritize() {
+  async function handleSubmitInventory(payload) {
     try {
-      await api.reprioritizeActions(activeWorkspaceId)
-      await loadWorkspaceData(activeWorkspaceId)
-      notify('صف اقدامات بر اساس ناهنجاری‌های فعال مجدداً اولویت‌بندی شد.', 'success')
+      const res = await api.upsertInventoryEntry(payload)
+      await applyOpsMutation(res, 'موجودی انبار به‌روزرسانی شد')
     } catch (err) {
       notify(err.message, 'error')
     }
   }
 
-  async function handleCorrelateContext(payload) {
+  async function handleSettleCheck(checkId) {
     try {
-      const res = await api.correlateContext(payload)
-      await loadWorkspaceData(activeWorkspaceId)
-      notify(res.summary || 'پیام‌های تیم با اعداد فروش تطبیق داده شدند.', 'success')
-      return res
+      const res = await api.settleCheck(checkId)
+      await applyOpsMutation(res, 'چک تسویه شد و مانده بانک به‌روز گردید')
     } catch (err) {
       notify(err.message, 'error')
-      return null
     }
   }
 
+  async function handlePayInvoice(invoiceId) {
+    try {
+      const res = await api.payInvoice(invoiceId)
+      await applyOpsMutation(res, 'پرداخت فاکتور ثبت شد')
+    } catch (err) {
+      notify(err.message, 'error')
+    }
+  }
+
+  async function handleMarkMessageRead(msgId) {
+    try {
+      const res = await api.markMessageRead(msgId)
+      await applyOpsMutation(res, null)
+    } catch (err) {
+      notify(err.message, 'error')
+    }
+  }
+
+  async function handleMarkAllRead() {
+    try {
+      const res = await api.markAllMessagesRead()
+      await applyOpsMutation(res, 'همه پیام‌ها خوانده شدند')
+    } catch (err) {
+      notify(err.message, 'error')
+    }
+  }
+
+  async function handleExecuteOpsAction(actionId, note) {
+    try {
+      const res = await api.executeOpsAction(actionId, note)
+      await applyOpsMutation(res, 'اقدام با موفقیت ثبت اجرا شد')
+    } catch (err) {
+      notify(err.message, 'error')
+    }
+  }
+
+  async function handleSimulateOpsEvent(eventType) {
+    try {
+      const res = await api.simulateOpsEvent(eventType)
+      await applyOpsMutation(res, 'رویداد بحران شبیه‌سازی شد و هشدار جدید ثبت گردید')
+    } catch (err) {
+      notify(err.message, 'error')
+    }
+  }
+
+  async function handleUploadOpsCsv(file) {
+    try {
+      const res = await api.uploadOpsCsv(file)
+      await applyOpsMutation(res, 'فایل CSV فاکتورها با موفقیت بارگذاری شد')
+    } catch (err) {
+      notify(err.message, 'error')
+    }
+  }
+
+  async function handleResetOpsDemo() {
+    try {
+      const res = await api.resetOpsDemo()
+      await applyOpsMutation(res, 'داده‌های دمو به وضعیت اولیه بازنشانی شد')
+    } catch (err) {
+      notify(err.message, 'error')
+    }
+  }
+
+  // ModirYar AI Handlers (Smart Analyst, Kanban, Metrics, Correlator)
   async function handleSendAnalyst(payload) {
     const optimisticUser = {
       id: `u-${Date.now()}`,
@@ -225,15 +285,30 @@ export default function App() {
       const res = await api.analystChat(payload)
       setAnalystMessages((prev) => [
         ...prev,
-        {
-          id: `a-${Date.now()}`,
-          role: 'assistant',
-          content: res.answer,
-          ...res,
-        },
+        { id: `a-${Date.now()}`, role: 'assistant', content: res.answer, ...res },
       ])
     } catch (err) {
       notify(err.message, 'error')
+    }
+  }
+
+  async function handleAskQuickAnalyst(question) {
+    try {
+      const res = await api.analystChat({
+        workspace_id: activeWorkspaceId,
+        message: question,
+      })
+      return res
+    } catch {
+      const fallback = await api.askOpsAssistant(question)
+      return {
+        answer: fallback.answer,
+        key_numbers: (fallback.supporting_metrics || []).map((m) => ({
+          label: m.label,
+          value: m.value,
+        })),
+        evidence_badges: ['منبع: داده‌های عملیاتی زنده مدیریار'],
+      }
     }
   }
 
@@ -242,161 +317,259 @@ export default function App() {
     setAnalystMessages([])
   }
 
-  function handleOpenAnalyst(kpi = null) {
-    setAnalystFocusedKpi(kpi ? { ...kpi, _triggerId: Date.now() } : null)
+  async function handleActivateAi(payload) {
+    const res = await api.testAI({ ...payload, activate: true })
+    if (res?.ok) {
+      await loadAll(role, activeWorkspaceId)
+      notify(`اتصال زنده AvalAI فعال شد (${res.model || payload.model})`, 'success')
+    }
+    return res
+  }
+
+  async function handleCreateAiAction(payload) {
+    try {
+      await api.createAction({ workspace_id: activeWorkspaceId, ...payload })
+      await loadAll(role, activeWorkspaceId)
+      notify('اقدام جدید به صف اقدامات اضافه شد', 'success')
+    } catch (err) {
+      notify(err.message, 'error')
+    }
+  }
+
+  async function handleUpdateAiAction(id, patch) {
+    try {
+      await api.updateAction(id, patch)
+      await loadAll(role, activeWorkspaceId)
+      notify('وضعیت اقدام به‌روزرسانی شد', 'success')
+    } catch (err) {
+      notify(err.message, 'error')
+    }
+  }
+
+  async function handleReprioritizeAiActions() {
+    try {
+      await api.reprioritizeActions(activeWorkspaceId)
+      await loadAll(role, activeWorkspaceId)
+      notify('اولویت‌بندی مجدد هوشمند انجام شد', 'success')
+    } catch (err) {
+      notify(err.message, 'error')
+    }
+  }
+
+  async function handleSimulateAnomaly(payload = {}) {
+    try {
+      await api.simulateAnomaly({ workspace_id: activeWorkspaceId, drop_percent: 30, ...payload })
+      await loadAll(role, activeWorkspaceId)
+      notify('بحران تستی روی شاخص ثبت شد', 'warning')
+    } catch (err) {
+      notify(err.message, 'error')
+    }
+  }
+
+  async function handleResetScenario() {
+    try {
+      await api.resetScenario(activeWorkspaceId)
+      await loadAll(role, activeWorkspaceId)
+      notify('سناریوی تحلیلی بازنشانی شد', 'success')
+    } catch (err) {
+      notify(err.message, 'error')
+    }
+  }
+
+  async function handleCorrelateContext(payload) {
+    try {
+      const res = await api.correlateContext(payload)
+      await loadAll(role, activeWorkspaceId)
+      notify(res.summary || 'پیام‌های تیم با شاخص‌ها تطبیق داده شدند', 'success')
+      return res
+    } catch (err) {
+      notify(err.message, 'error')
+      return null
+    }
+  }
+
+  function handleOpenAnalyst(context = null) {
+    setAnalystFocusedKpi(context ? { ...context, _triggerId: Date.now() } : null)
     setAnalystOpen(true)
   }
 
-  function handleInspectMetric(metricKey) {
-    setSelectedMetricKey(metricKey)
-    setActiveTab('metrics')
+  function goToEntry(sub = 'cargo') {
+    setEntrySubTab(sub)
+    setActiveTab('entry')
   }
+
+  const unreadCount = Number(opsData?.unread_messages_count || 0)
+  const shipSummary = opsData?.shipments?.summary || {}
+  const shipmentIssueCount =
+    Number(shipSummary.delayed || 0) + Number(shipSummary.issue || 0) + Number(shipSummary.returned || 0)
+  const pendingActionsCount = (opsData?.actions || []).filter((a) => a.status !== 'done').length
 
   const activeWorkspace = useMemo(
     () =>
       workspaces.find((w) => w.id === activeWorkspaceId) ||
       overview?.workspace || {
         id: activeWorkspaceId,
-        name: 'فروشگاه آنلاین کالامارکت',
+        name: opsData?.business_name || 'فروشگاه و پخش لوازم دیجیتال آوا',
         privacy_masking: true,
         data_quality_score: 96,
       },
-    [workspaces, activeWorkspaceId, overview]
+    [workspaces, activeWorkspaceId, overview, opsData]
   )
-
-  const urgentOpenCount = useMemo(
-    () =>
-      actionsData.filter(
-        (a) =>
-          a.status !== 'DONE' &&
-          a.status !== 'DISMISSED' &&
-          (a.priority_label === 'URGENT' || a.priority_label === 'HIGH')
-      ).length,
-    [actionsData]
-  )
-
-  if (!entered) {
-    return (
-      <LandingScreen
-        onEnter={handleEnterDemo}
-        theme={theme}
-        onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
-      />
-    )
-  }
-
-  const ReportsComponent = ExternalReportsTab || ReportsFallbackView
-  const DataPrivacyComponent = ExternalDataPrivacyTab || DataPrivacyFallbackView
 
   return (
-    <div className="min-h-screen executive-grid-bg flex text-slate-900 dark:text-slate-100">
-      {/* Right Collapsible Sidebar */}
+    <div className="min-h-screen flex bg-[#f4f6f9] text-slate-900">
+      {/* Prototype Deep-Navy Fixed RTL Sidebar */}
       <Sidebar
         activeTab={activeTab}
         onSelectTab={setActiveTab}
-        collapsed={sidebarCollapsed}
-        onToggleCollapse={() => setSidebarCollapsed((c) => !c)}
         mobileOpen={mobileMenuOpen}
         onCloseMobile={() => setMobileMenuOpen(false)}
-        urgentCount={urgentOpenCount}
-        dataQualityScore={overview?.workspace?.data_quality_score ?? 96}
+        businessName={opsData?.business_name}
+        reportDateJalali={opsData?.report_date_jalali || overview?.today_jalali}
+        unreadCount={unreadCount}
+        shipmentIssueCount={shipmentIssueCount}
+        pendingActionsCount={pendingActionsCount}
         aiStatus={overview?.ai_status}
-        apiSource={apiSource}
-        onGoLanding={() => setEntered(false)}
+        onOpenAnalyst={handleOpenAnalyst}
       />
 
-      {/* Main Workspace Area */}
+      {/* Main Content Shell */}
       <div className="flex-1 flex flex-col min-w-0">
         <TopBar
-          workspaces={workspaces}
-          activeWorkspaceId={activeWorkspaceId}
-          onSwitchWorkspace={handleSwitchWorkspace}
-          todayJalali={overview?.today_jalali || '۱۰ دی ۱۴۰۵'}
-          aiStatus={overview?.ai_status}
-          privacyMasking={Boolean(overview?.workspace?.privacy_masking ?? true)}
-          onClickPrivacy={() => setActiveTab('data')}
+          pageTitle={VIEW_TITLES[activeTab] || 'داشبورد اصلی'}
+          businessName={opsData?.business_name}
+          reportDateJalali={opsData?.report_date_jalali || overview?.today_jalali}
+          role={role}
+          onChangeRole={handleChangeRole}
+          unreadCount={unreadCount}
+          onOpenMessages={() => setActiveTab('messages')}
+          onQuickEntry={() => goToEntry('cargo')}
           onOpenAnalyst={handleOpenAnalyst}
           onOpenMobileMenu={() => setMobileMenuOpen(true)}
-          theme={theme}
-          onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
-          onRefresh={() => loadWorkspaceData(activeWorkspaceId)}
+          onRefresh={() => loadAll(role, activeWorkspaceId)}
           refreshing={refreshing}
         />
 
-        <main className="flex-1 p-4 sm:p-6 lg:p-7 max-w-7xl w-full mx-auto">
-          {activeTab === 'dashboard' && (
-            <CommandCenter
-              overview={overview}
-              onRegenerateBrief={handleRegenerateBrief}
-              regeneratingBrief={regeneratingBrief}
-              onAskWhyKpi={(kpi) => handleOpenAnalyst(kpi)}
-              onInspectMetric={handleInspectMetric}
-              onUpdateActionStatus={(id, status) => handleUpdateAction(id, { status })}
-              onOpenMessageModal={setMessageModalAction}
-              onGoToActions={() => setActiveTab('actions')}
-              onCorrelateContext={handleCorrelateContext}
-              onCreateAction={handleCreateAction}
-              onSimulateCrisis={() => handleSimulateAnomaly()}
-              onResetScenario={handleResetScenario}
-              simulatingCrisis={simulatingCrisis}
-              onNotify={notify}
+        <main className="flex-1 p-4 sm:p-6 max-w-[1440px] w-full mx-auto">
+          {activeTab === 'overview' && (
+            <OverviewView
+              opsData={opsData}
+              role={role}
+              onNavigate={(dest) => (dest === 'entry' ? goToEntry('cargo') : setActiveTab(dest))}
+              onOpenAnalyst={handleOpenAnalyst}
             />
           )}
 
-          {activeTab === 'metrics' && (
-            <MetricsPage
-              metricsData={metricsData}
-              initialMetricKey={selectedMetricKey}
-              onSimulateAnomaly={handleSimulateAnomaly}
-              onResetScenario={handleResetScenario}
-              onConvertToAction={handleCreateAction}
-              onAskAnalyst={(metric) => handleOpenAnalyst(metric)}
-              theme={theme}
+          {activeTab === 'messages' && (
+            <MessagesAlertsView
+              messages={opsData?.messages || []}
+              unreadCount={unreadCount}
+              alerts={opsData?.alerts || []}
+              workspaceId={activeWorkspaceId}
+              onMarkRead={handleMarkMessageRead}
+              onMarkAllRead={handleMarkAllRead}
+              onJumpToAction={(actId) => {
+                setFocusedOpsActionId(actId)
+                setActiveTab('actions')
+              }}
+              onGoToShipments={() => setActiveTab('shipments')}
+              onAskQuickAnalyst={handleAskQuickAnalyst}
+              onOpenFullAnalyst={handleOpenAnalyst}
+              onCorrelateContext={handleCorrelateContext}
+              onCreateAction={handleCreateAiAction}
+            />
+          )}
+
+          {activeTab === 'shipments' && (
+            <ShipmentsMapView
+              shipments={opsData?.shipments}
+              onDeliverShipment={handleDeliverShipment}
+              onUpdateShipment={handleUpdateShipment}
+              onGoToCargoEntry={() => goToEntry('cargo')}
+            />
+          )}
+
+          {activeTab === 'entry' && (
+            <EntryStudioView
+              opsData={opsData}
+              initialTab={entrySubTab}
+              onSubmitShipment={handleSubmitShipment}
+              onSubmitInvoice={handleSubmitInvoice}
+              onSubmitCheck={handleSubmitCheck}
+              onSubmitInventory={handleSubmitInventory}
+              onSimulateEvent={handleSimulateOpsEvent}
+              onUploadCsv={handleUploadOpsCsv}
+              onResetDemo={handleResetOpsDemo}
+              onGoToPrivacyHygiene={() => setActiveTab('privacy')}
+            />
+          )}
+
+          {activeTab === 'finance' && (
+            <FinanceChecksView
+              opsData={opsData}
+              workspaceId={activeWorkspaceId}
+              onSettleCheck={handleSettleCheck}
+              onPayInvoice={handlePayInvoice}
+              onGoToCheckEntry={() => goToEntry('check')}
+              onRunSimulator={api.runSimulator}
+              onCreateAction={handleCreateAiAction}
+            />
+          )}
+
+          {activeTab === 'inventory' && (
+            <InventorySalesView
+              opsData={opsData}
+              onAdjustInventory={handleSubmitInventory}
+              onGoToInventoryEntry={() => goToEntry('inventory')}
             />
           )}
 
           {activeTab === 'actions' && (
-            <ActionsPage
-              actions={actionsData}
+            <ActionsCenterView
+              opsActions={opsData?.actions || []}
+              focusedOpsActionId={focusedOpsActionId}
+              onClearFocusedOpsAction={() => setFocusedOpsActionId(null)}
+              onExecuteOpsAction={handleExecuteOpsAction}
+              aiActions={aiActions}
               teamMembers={activeWorkspace.team_members || []}
               health={overview?.health}
-              onUpdateAction={handleUpdateAction}
-              onCreateAction={handleCreateAction}
-              onReprioritize={handleReprioritize}
+              onUpdateAiAction={handleUpdateAiAction}
+              onCreateAiAction={handleCreateAiAction}
+              onReprioritizeAiActions={handleReprioritizeAiActions}
               onOpenMessageModal={setMessageModalAction}
-            />
-          )}
-
-          {activeTab === 'simulator' && (
-            <SimulatorPage
-              workspaceId={activeWorkspaceId}
-              onRunSimulator={api.runSimulator}
-              onCreateAction={handleCreateAction}
-              theme={theme}
-            />
-          )}
-
-          {activeTab === 'reports' && (
-            <ReportsComponent
-              workspace={activeWorkspace}
-              workspaceId={activeWorkspaceId}
-              overview={overview}
-              api={api}
-              theme={theme}
-              onRefresh={() => loadWorkspaceData(activeWorkspaceId)}
               onNotify={notify}
             />
           )}
 
-          {activeTab === 'data' && (
-            <DataPrivacyComponent
+          {(activeTab === 'analytics' || activeTab === 'reports') && (
+            <AnalyticsHubView
+              workspaces={workspaces}
+              activeWorkspace={activeWorkspace}
+              activeWorkspaceId={activeWorkspaceId}
+              overview={overview}
+              onSwitchWorkspace={handleSwitchWorkspace}
+              metricsData={metricsData}
+              selectedMetricKey={selectedMetricKey}
+              onSimulateAnomaly={handleSimulateAnomaly}
+              onResetScenario={handleResetScenario}
+              onConvertToAction={handleCreateAiAction}
+              onAskAnalyst={handleOpenAnalyst}
+              onRunSimulator={api.runSimulator}
+              onRefresh={() => loadAll(role, activeWorkspaceId)}
+              onNotify={notify}
+              initialTab={activeTab === 'reports' ? 'reports' : 'metrics'}
+            />
+          )}
+
+          {activeTab === 'privacy' && (
+            <DataPrivacyTab
               workspace={activeWorkspace}
               workspaceId={activeWorkspaceId}
               workspaces={workspaces}
               overview={overview}
               api={api}
-              theme={theme}
-              onRefresh={() => loadWorkspaceData(activeWorkspaceId)}
+              theme="light"
+              onRefresh={() => loadAll(role, activeWorkspaceId)}
               onSwitchWorkspace={handleSwitchWorkspace}
               onWorkspaceChange={handleSwitchWorkspace}
               onNotify={notify}
@@ -405,14 +578,14 @@ export default function App() {
         </main>
       </div>
 
-      {/* Global Message Draft Modal (3 Tones + Copy for Bale/Eitaa/Telegram/WhatsApp) */}
+      {/* 3-Tone Message Draft Modal */}
       <MessageDraftModal
         action={messageModalAction}
         onClose={() => setMessageModalAction(null)}
         onNotify={notify}
       />
 
-      {/* Global Contextual Analyst Drawer (Click-to-Ask "چرا؟" + Persian Voice fa-IR + Fast Model) */}
+      {/* Unified Smart Analyst Drawer (gpt-6.1-terra + Voice fa-IR + Live Ops & KPIs) */}
       <AnalystDrawer
         open={analystOpen}
         workspaceId={activeWorkspaceId}
@@ -423,36 +596,38 @@ export default function App() {
         messages={analystMessages}
         onSendMessage={handleSendAnalyst}
         onClearHistory={handleClearAnalyst}
-        onAddProposedAction={handleCreateAction}
+        onAddProposedAction={handleCreateAiAction}
+        onActivateAi={handleActivateAi}
         onClose={() => setAnalystOpen(false)}
         onNotify={notify}
       />
 
-      {/* Toast Banner */}
+      {/* Quiet Executive Toast */}
       {toast && (
-        <div className="no-print fixed bottom-5 left-5 z-50 max-w-sm animate-in fade-in slide-in-from-bottom-3">
+        <div className="no-print fixed bottom-5 start-5 z-50 max-w-sm">
           <div
-            className={`rounded-2xl px-4 py-3 shadow-2xl border flex items-center gap-2.5 text-xs font-bold backdrop-blur-xl ${
+            className={`rounded-xl px-4 py-3 shadow-lg border flex items-center gap-2.5 text-[12.5px] font-medium ${
               toast.type === 'success'
-                ? 'bg-emerald-950/95 border-emerald-500/40 text-emerald-200'
-                : toast.type === 'warning'
-                ? 'bg-amber-950/95 border-amber-500/40 text-amber-200'
+                ? 'bg-[#0f172a] border-emerald-500/40 text-white'
                 : toast.type === 'error'
-                ? 'bg-rose-950/95 border-rose-500/40 text-rose-200'
-                : 'bg-slate-900/95 border-slate-700 text-slate-100'
+                ? 'bg-red-700 border-red-600 text-white'
+                : toast.type === 'warning'
+                ? 'bg-amber-900 border-amber-700 text-amber-50'
+                : 'bg-[#0f172a] border-slate-700 text-white'
             }`}
           >
             {toast.type === 'success' ? (
               <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
             ) : toast.type === 'error' || toast.type === 'warning' ? (
-              <ShieldAlert className="w-4 h-4 text-amber-400 shrink-0" />
+              <ShieldAlert className="w-4 h-4 text-amber-300 shrink-0" />
             ) : (
-              <Info className="w-4 h-4 text-cyan-400 shrink-0" />
+              <Info className="w-4 h-4 text-blue-300 shrink-0" />
             )}
-            <span className="leading-5">{toast.message}</span>
+            <span className="leading-5 flex-1">{toast.message}</span>
             <button
+              type="button"
               onClick={() => setToast(null)}
-              className="mr-auto text-slate-400 hover:text-white cursor-pointer"
+              className="text-slate-400 hover:text-white cursor-pointer"
             >
               <X className="w-3.5 h-3.5" />
             </button>

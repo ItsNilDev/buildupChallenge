@@ -25,8 +25,6 @@ async function request(path, options = {}, fallbackFn = null) {
   try {
     const res = await fetch(`${API_BASE}${path}`, options)
     const contentType = res.headers.get('content-type') || ''
-    // If backend isn't running (Vite proxy returns empty 500/502/503/504) or endpoint isn't merged yet (404/405),
-    // gracefully fall back to the built-in interactive demo engine.
     if (!res.ok) {
       const isProxyDown =
         [404, 405, 502, 503, 504].includes(res.status) ||
@@ -66,7 +64,71 @@ function qs(params = {}) {
 }
 
 export const api = {
-  // Health
+  // ===== Operational ERP, Logistics, Finance, Inventory & Entry Studio (Prototype Fused) =====
+  getOpsDashboard: (role = 'ceo') => request(`/api/dashboard${qs({ role })}`),
+  executeOpsAction: (actionId, note = '') =>
+    request(`/api/ops/actions/${encodeURIComponent(actionId)}/execute`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ note }),
+    }),
+  addInvoiceEntry: (payload) =>
+    request('/api/entries/invoice', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  addCheckEntry: (payload) =>
+    request('/api/entries/check', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  upsertInventoryEntry: (payload) =>
+    request('/api/entries/inventory', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  addShipmentEntry: (payload) =>
+    request('/api/entries/shipment', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  updateShipment: (shipmentId, payload) =>
+    request(`/api/shipments/${encodeURIComponent(shipmentId)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  settleCheck: (checkId) =>
+    request(`/api/checks/${encodeURIComponent(checkId)}/settle`, { method: 'PATCH' }),
+  payInvoice: (invoiceId) =>
+    request(`/api/invoices/${encodeURIComponent(invoiceId)}/pay`, { method: 'PATCH' }),
+  markMessageRead: (messageId) =>
+    request(`/api/messages/${encodeURIComponent(messageId)}/read`, { method: 'POST' }),
+  markAllMessagesRead: () => request('/api/messages/read-all', { method: 'POST' }),
+  simulateOpsEvent: (event_type) =>
+    request('/api/simulate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ event_type }),
+    }),
+  uploadOpsCsv: (file) => {
+    const fd = new FormData()
+    fd.append('file', file)
+    return request('/api/upload-csv', { method: 'POST', body: fd })
+  },
+  resetOpsDemo: () => request('/api/reset', { method: 'POST' }),
+  askOpsAssistant: (question) =>
+    request('/api/ask', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ question }),
+    }),
+
+  // ===== ModirYar AI Analytics, Smart Analyst, Simulator, Reports & Privacy Shield =====
   health: () =>
     request('/api/health', {}, () => ({
       status: 'ok',
@@ -74,8 +136,6 @@ export const api = {
       ai_model: 'gpt-6.1-terra',
       has_api_key: false,
     })),
-
-  // 1. Workspaces
   getWorkspaces: () => request('/api/workspaces', {}, () => demoFallback.getWorkspaces()),
   switchWorkspace: (workspace_id) =>
     request(
@@ -87,8 +147,6 @@ export const api = {
       },
       () => demoFallback.switchWorkspace(workspace_id)
     ),
-
-  // 2. Command Center Overview & Briefing
   getOverview: (workspace_id) =>
     request(`/api/overview${qs({ workspace_id })}`, {}, () => demoFallback.getOverview(workspace_id)),
   generateBriefing: (workspace_id) =>
@@ -101,8 +159,6 @@ export const api = {
       },
       () => demoFallback.generateBriefing(workspace_id)
     ),
-
-  // 3. Metrics & Anomalies
   getMetrics: (workspace_id) =>
     request(`/api/metrics${qs({ workspace_id })}`, {}, () => demoFallback.getMetrics(workspace_id)),
   simulateAnomaly: (payload = {}) =>
@@ -125,8 +181,6 @@ export const api = {
       },
       () => demoFallback.resetScenario(workspace_id)
     ),
-
-  // 4. Priority Actions Queue
   getActions: (workspace_id, filters = {}) =>
     request(
       `/api/actions${qs({ workspace_id, ...filters })}`,
@@ -163,8 +217,6 @@ export const api = {
       },
       () => demoFallback.reprioritizeActions(workspace_id)
     ),
-
-  // 5. Cross-Source Team Notes Correlator
   getTeamNotes: (workspace_id) =>
     request(`/api/context/notes${qs({ workspace_id })}`, {}, () => demoFallback.getTeamNotes(workspace_id)),
   correlateContext: (payload) =>
@@ -177,8 +229,6 @@ export const api = {
       },
       () => demoFallback.correlateContext(payload)
     ),
-
-  // 6. What-If Simulator
   runSimulator: (payload) =>
     request(
       '/api/simulator/run',
@@ -189,8 +239,6 @@ export const api = {
       },
       () => demoFallback.runSimulator(payload)
     ),
-
-  // 7. Contextual Analyst Drawer
   analystChat: (payload) =>
     request(
       '/api/analyst/chat',
@@ -213,8 +261,6 @@ export const api = {
       { method: 'DELETE' },
       () => demoFallback.clearAnalystHistory(workspace_id)
     ),
-
-  // 8. Data Hygiene Gate
   importData: (file, workspace_name, apply_to_workspace_id) => {
     const fd = new FormData()
     fd.append('file', file)
@@ -228,11 +274,9 @@ export const api = {
     request('/api/data/samples', {}, () => ({
       samples: [
         { filename: 'sample-sales-dirty-iran.csv', label: 'فایل فروش کثیف فارسی (CSV)' },
-        { filename: 'sample-team-messages.txt', label: 'پیام‌های نمونه تیم (تلگرام/واتساپ)' },
+        { filename: 'sample-team-messages.txt', label: 'پیام‌های نمونه تیم' },
       ],
     })),
-
-  // 9. Executive Reports
   getReports: (workspace_id) =>
     request(`/api/reports${qs({ workspace_id })}`, {}, () => demoFallback.getReports(workspace_id)),
   createReport: (payload) =>
@@ -246,8 +290,6 @@ export const api = {
       () => demoFallback.createReport(payload)
     ),
   getReportById: (id) => request(`/api/reports/${id}`),
-
-  // 10. Settings & Privacy Shield
   getSettings: (workspace_id) =>
     request(`/api/settings${qs({ workspace_id })}`, {}, () => demoFallback.getSettings(workspace_id)),
   updateSettings: (payload) =>
@@ -274,6 +316,6 @@ export const api = {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       },
-      () => ({ ok: false, detail: 'بک‌اند در حالت پیش‌نمایش آفلاین است؛ پس از اجرای FastAPI تست زنده فعال می‌شود.' })
+      () => ({ ok: false, detail: 'بک‌اند در دسترس نیست.' })
     ),
 }

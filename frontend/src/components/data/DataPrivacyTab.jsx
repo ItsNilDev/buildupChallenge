@@ -12,12 +12,12 @@ import {
   Flame,
   Loader2,
   Lock,
+  Play,
   RefreshCw,
   RotateCcw,
   Shield,
   ShieldCheck,
   SlidersHorizontal,
-  Sparkles,
   Upload,
   Wifi,
   Zap,
@@ -64,15 +64,15 @@ function QualityGauge({ score = 0 }) {
   const radius = 38
   const circumference = 2 * Math.PI * radius
   const dashOffset = circumference - (safe / 100) * circumference
-  const stroke = safe >= 85 ? '#34d399' : safe >= 65 ? '#fbbf24' : '#fb7185'
-  const textCls = safe >= 85 ? 'text-emerald-300' : safe >= 65 ? 'text-amber-300' : 'text-rose-300'
+  const stroke = safe >= 85 ? '#059669' : safe >= 65 ? '#d97706' : '#dc2626'
+  const textCls = safe >= 85 ? 'text-emerald-700' : safe >= 65 ? 'text-amber-700' : 'text-red-700'
   const label = safe >= 85 ? 'عالی و تمیز' : safe >= 65 ? 'نیازمند اصلاح جزئی' : 'داده آشفته (اصلاح خودکار)'
 
   return (
     <div className="flex items-center gap-4">
       <div className="relative w-24 h-24 shrink-0">
         <svg className="w-24 h-24 -rotate-90" viewBox="0 0 96 96">
-          <circle cx="48" cy="48" r={radius} fill="none" stroke="#1e293b" strokeWidth="8" />
+          <circle cx="48" cy="48" r={radius} fill="none" stroke="#e2e8f0" strokeWidth="8" />
           <circle
             cx="48"
             cy="48"
@@ -88,13 +88,13 @@ function QualityGauge({ score = 0 }) {
         </svg>
         <div className="absolute inset-0 flex flex-col items-center justify-center">
           <span className={`text-2xl font-extrabold tabular-nums ${textCls}`}>{toFaDigits(safe)}</span>
-          <span className="text-[10px] text-slate-400">از ۱۰۰</span>
+          <span className="text-[10px] text-slate-500">از ۱۰۰</span>
         </div>
       </div>
       <div className="space-y-1">
-        <div className="text-xs text-slate-400">نمره کیفیت داده (Data Quality)</div>
+        <div className="text-xs text-slate-500">نمره کیفیت داده (Data Quality)</div>
         <div className={`text-base font-extrabold ${textCls}`}>{label}</div>
-        <p className="text-[11px] text-slate-400 leading-5">
+        <p className="text-[11px] text-slate-600 leading-5">
           ارقام فارسی، واحد ریال/تومان، ردیف‌های تکراری و سلول‌های خالی به‌صورت خودکار بررسی و پاک‌سازی شدند.
         </p>
       </div>
@@ -175,6 +175,7 @@ export default function DataPrivacyTab({
   const [aiTestResult, setAiTestResult] = useState(null)
 
   const [errorBanner, setErrorBanner] = useState('')
+  const [settingsTab, setSettingsTab] = useState('privacy') // 'privacy' | 'import' | 'stress'
 
   const loadSettingsAndPreview = useCallback(async () => {
     const qs = workspaceId ? `?workspace_id=${encodeURIComponent(workspaceId)}` : ''
@@ -357,9 +358,13 @@ export default function DataPrivacyTab({
       const res = await apiRequest('/api/settings/test-ai', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(aiTestForm),
+        body: JSON.stringify({ ...aiTestForm, activate: true }),
       })
       setAiTestResult(res)
+      if (res?.ok) {
+        triggerRefresh(res)
+        onNotify?.('اتصال زنده AvalAI با موفقیت فعال و در سرور ذخیره شد.')
+      }
     } catch (err) {
       setAiTestResult({ ok: false, detail: err.message })
     } finally {
@@ -370,14 +375,54 @@ export default function DataPrivacyTab({
   const hygiene = importResult?.hygiene
 
   return (
-    <div className="space-y-6" dir="rtl">
+    <div className="space-y-5" dir="rtl">
+      {/* Clean Settings Tab Switcher — one focused panel at a time (Stripe/Linear Settings pattern) */}
+      <div className="inline-flex flex-wrap bg-slate-100 border border-slate-200/80 p-1 rounded-xl gap-1">
+        <button
+          type="button"
+          onClick={() => setSettingsTab('privacy')}
+          className={`h-8 px-3.5 rounded-lg text-[12.5px] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+            settingsTab === 'privacy'
+              ? 'bg-white text-slate-900 shadow-xs'
+              : 'text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          <ShieldCheck className="w-3.5 h-3.5" strokeWidth={1.6} />
+          حریم خصوصی و اتصال AI
+        </button>
+        <button
+          type="button"
+          onClick={() => setSettingsTab('import')}
+          className={`h-8 px-3.5 rounded-lg text-[12.5px] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+            settingsTab === 'import'
+              ? 'bg-white text-slate-900 shadow-xs'
+              : 'text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          <Database className="w-3.5 h-3.5" strokeWidth={1.6} />
+          ورود فایل CSV / Excel
+        </button>
+        <button
+          type="button"
+          onClick={() => setSettingsTab('stress')}
+          className={`h-8 px-3.5 rounded-lg text-[12.5px] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+            settingsTab === 'stress'
+              ? 'bg-white text-slate-900 shadow-xs'
+              : 'text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          <Flame className="w-3.5 h-3.5" strokeWidth={1.6} />
+          آزمایش واکنش به بحران
+        </button>
+      </div>
+
       {errorBanner && (
-        <div className="rounded-xl bg-rose-500/15 border border-rose-500/40 px-4 py-3 text-xs text-rose-200 flex items-center justify-between gap-3">
+        <div className="rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-xs text-red-700 flex items-center justify-between gap-3">
           <span>{errorBanner}</span>
           <button
             type="button"
             onClick={() => setErrorBanner('')}
-            className="px-2.5 py-1 rounded-lg bg-rose-500/25 hover:bg-rose-500/40 font-bold cursor-pointer"
+            className="px-2.5 py-1 rounded-lg bg-red-100 hover:bg-red-200 text-red-800 font-bold cursor-pointer"
           >
             بستن
           </button>
@@ -387,16 +432,16 @@ export default function DataPrivacyTab({
       {/* =====================================================================
           SECTION 1: DATA HYGIENE GATE & CSV/EXCEL IMPORT
          ===================================================================== */}
-      <section className="rounded-2xl bg-slate-900/85 border border-slate-800 p-5 lg:p-6 space-y-5">
+      {settingsTab === 'import' && <section className="rounded-2xl bg-white border border-slate-200/80 shadow-xs p-5 lg:p-6 space-y-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-2xl bg-sky-500/15 border border-sky-500/35 text-sky-300 flex items-center justify-center">
-              <Database className="w-5 h-5" />
-            </div>
+            <Database className="w-5 h-5 text-slate-500 shrink-0" strokeWidth={1.6} />
             <div>
-              <h2 className="text-lg font-extrabold text-white">دروازه سلامت داده و آپلود فایل (Data Hygiene Gate)</h2>
-              <p className="text-xs text-slate-400 mt-0.5">
-                پاک‌سازی خودکار ارقام فارسی، حروف عربی، تبدیل ریال به تومان، حذف ردیف‌های تکراری و نگاشت هوشمند ستون‌ها
+              <h2 className="text-base font-semibold text-slate-900">
+                سلامت داده و ورود فایل
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                پاک‌سازی خودکار ارقام فارسی، تبدیل ریال به تومان، حذف ردیف‌های تکراری و نگاشت ستون‌ها
               </p>
             </div>
           </div>
@@ -405,10 +450,10 @@ export default function DataPrivacyTab({
             type="button"
             onClick={handleQuickDemoDirtyUpload}
             disabled={uploading}
-            className="px-4 py-2.5 rounded-xl bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/40 text-amber-300 text-xs font-extrabold flex items-center gap-2 transition cursor-pointer"
+            className="px-3.5 py-2 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-medium flex items-center gap-2 transition cursor-pointer"
           >
-            {uploading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
-            تست سریع روی فایل کثیف فارسی دمو
+            {uploading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Play className="w-3.5 h-3.5 text-slate-500" />}
+            تست روی فایل نمونه فارسی
           </button>
         </div>
 
@@ -417,19 +462,19 @@ export default function DataPrivacyTab({
           {samples.map((s) => (
             <div
               key={s.filename}
-              className="rounded-xl bg-slate-950/70 border border-slate-800 p-3.5 flex items-center justify-between gap-3"
+              className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 flex items-center justify-between gap-3"
             >
               <div className="min-w-0">
-                <div className="text-xs font-bold text-slate-100 flex items-center gap-1.5">
-                  <FileSpreadsheet className="w-4 h-4 text-amber-400 shrink-0" />
+                <div className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                  <FileSpreadsheet className="w-4 h-4 text-blue-600 shrink-0" />
                   <span className="truncate">{s.title || s.filename}</span>
                 </div>
-                <p className="text-[11px] text-slate-400 mt-1 line-clamp-2">{s.description}</p>
+                <p className="text-[11px] text-slate-600 mt-1 line-clamp-2">{s.description}</p>
               </div>
               <a
                 href={`/api/data/samples/${encodeURIComponent(s.filename)}`}
                 download={s.filename}
-                className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-300 text-xs font-bold flex items-center gap-1.5 shrink-0 transition"
+                className="px-3 py-2 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-blue-700 text-xs font-bold flex items-center gap-1.5 shrink-0 transition"
               >
                 <Download className="w-3.5 h-3.5" />
                 دانلود نمونه
@@ -440,13 +485,13 @@ export default function DataPrivacyTab({
 
         {/* Upload Form */}
         <form onSubmit={handleFileUploadSubmit} className="space-y-4">
-          <label className="block border-2 border-dashed border-slate-700 hover:border-amber-400/70 rounded-2xl p-6 text-center cursor-pointer transition bg-slate-950/40">
-            <Upload className="w-8 h-8 text-amber-400 mx-auto mb-2" />
-            <p className="text-sm font-bold text-slate-100">
+          <label className="block border-2 border-dashed border-slate-300 hover:border-blue-500 rounded-2xl p-6 text-center cursor-pointer transition bg-slate-50/70 hover:bg-blue-50/30">
+            <Upload className="w-7 h-7 text-blue-600 mx-auto mb-2" />
+            <p className="text-sm font-bold text-slate-900">
               {selectedFile ? selectedFile.name : 'فایل CSV یا Excel فروش/عملیات خود را اینجا رها کنید یا کلیک کنید'}
             </p>
-            <p className="text-xs text-slate-400 mt-1">
-              پشتیبانی از فایل‌های نامرتب ایرانی (.csv، .xlsx، .xls) با تاریخ شمسی و اعداد فارسی
+            <p className="text-xs text-slate-500 mt-1">
+              پشتیبانی از فایل‌های نامرتب ایرانی (<bdi dir="ltr">.csv, .xlsx, .xls</bdi>) با تاریخ شمسی و اعداد فارسی
             </p>
             <input
               type="file"
@@ -456,27 +501,27 @@ export default function DataPrivacyTab({
             />
           </label>
 
-          <div className="flex flex-wrap items-center gap-4">
+          <div className="flex flex-wrap items-center gap-3">
             <input
               type="text"
               value={customWorkspaceName}
               onChange={(e) => setCustomWorkspaceName(e.target.value)}
               placeholder="نام دلخواه فضای کاری (اختیاری، مثلاً: فروش دی‌ماه فروشگاه من)"
-              className="flex-1 min-w-[220px] rounded-xl bg-slate-950 border border-slate-700 px-3.5 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-400"
+              className="flex-1 min-w-[220px] rounded-xl bg-white border border-slate-300 px-3.5 py-2.5 text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15"
             />
-            <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer select-none">
+            <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer select-none">
               <input
                 type="checkbox"
                 checked={applyToCurrent}
                 onChange={(e) => setApplyToCurrent(e.target.checked)}
-                className="accent-amber-400 w-4 h-4 rounded"
+                className="accent-blue-600 w-4 h-4 rounded"
               />
               اعمال روی فضای کاری فعلی
             </label>
             <button
               type="submit"
               disabled={!selectedFile || uploading}
-              className="px-5 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-50 text-slate-950 font-extrabold text-xs flex items-center gap-2 transition cursor-pointer"
+              className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-bold text-xs flex items-center gap-2 transition cursor-pointer"
             >
               {uploading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Zap className="w-4 h-4" />}
               {uploading ? 'در حال پاک‌سازی و تحلیل...' : 'پاک‌سازی و ورود داده'}
@@ -486,17 +531,17 @@ export default function DataPrivacyTab({
 
         {/* Data Hygiene Gate Report Card */}
         {hygiene && (
-          <div className="rounded-2xl bg-slate-950/80 border border-slate-800 p-5 space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-4">
+          <div className="rounded-2xl bg-slate-50 border border-slate-200 p-5 space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4">
               <QualityGauge score={hygiene.data_quality_score} />
               <div className="flex flex-wrap gap-2 text-xs">
                 {importResult?.anomalies_detected !== undefined && (
-                  <span className="px-3 py-1.5 rounded-xl bg-rose-500/15 border border-rose-500/35 text-rose-300 font-bold tabular-nums">
+                  <span className="px-3 py-1.5 rounded-xl bg-red-50 border border-red-200 text-red-700 font-bold tabular-nums">
                     ناهنجاری کشف‌شده: {toFaDigits(importResult.anomalies_detected)} مورد
                   </span>
                 )}
                 {Array.isArray(importResult?.kpis_created) && importResult.kpis_created.length > 0 && (
-                  <span className="px-3 py-1.5 rounded-xl bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 font-bold tabular-nums">
+                  <span className="px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 font-bold tabular-nums">
                     شاخص ساخته‌شده: {toFaDigits(importResult.kpis_created.length)} KPI
                   </span>
                 )}
@@ -506,19 +551,19 @@ export default function DataPrivacyTab({
             {/* Hygiene Metrics Grid */}
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
               {[
-                { label: 'کل ردیف‌ها', val: toFaDigits(hygiene.total_rows ?? '—'), accent: 'text-slate-100' },
-                { label: 'ردیف معتبر', val: toFaDigits(hygiene.valid_rows ?? '—'), accent: 'text-emerald-300' },
-                { label: 'تکراری حذف‌شده', val: toFaDigits(hygiene.duplicate_rows_removed ?? 0), accent: 'text-amber-300' },
-                { label: 'سلول خالی اصلاح‌شده', val: toFaDigits(hygiene.missing_cells_fixed ?? 0), accent: 'text-sky-300' },
-                { label: 'ارقام فارسی نرمال‌شده', val: toFaDigits(hygiene.persian_digits_normalized ?? 0), accent: 'text-violet-300' },
+                { label: 'کل ردیف‌ها', val: toFaDigits(hygiene.total_rows ?? '—'), accent: 'text-slate-900' },
+                { label: 'ردیف معتبر', val: toFaDigits(hygiene.valid_rows ?? '—'), accent: 'text-emerald-700' },
+                { label: 'تکراری حذف‌شده', val: toFaDigits(hygiene.duplicate_rows_removed ?? 0), accent: 'text-amber-700' },
+                { label: 'سلول خالی اصلاح‌شده', val: toFaDigits(hygiene.missing_cells_fixed ?? 0), accent: 'text-blue-700' },
+                { label: 'ارقام فارسی نرمال‌شده', val: toFaDigits(hygiene.persian_digits_normalized ?? 0), accent: 'text-slate-800' },
                 {
                   label: 'تبدیل ریال به تومان',
                   val: hygiene.rial_to_toman_converted ? 'انجام شد' : 'نیاز نبود',
-                  accent: hygiene.rial_to_toman_converted ? 'text-emerald-300' : 'text-slate-400',
+                  accent: hygiene.rial_to_toman_converted ? 'text-emerald-700' : 'text-slate-500',
                 },
               ].map((stat, i) => (
-                <div key={i} className="rounded-xl bg-slate-900 border border-slate-800 p-3 space-y-1">
-                  <div className="text-[11px] text-slate-400">{stat.label}</div>
+                <div key={i} className="rounded-xl bg-white border border-slate-200 p-3 space-y-1">
+                  <div className="text-[11px] text-slate-500">{stat.label}</div>
                   <div className={`text-sm font-extrabold tabular-nums ${stat.accent}`}>{stat.val}</div>
                 </div>
               ))}
@@ -527,21 +572,21 @@ export default function DataPrivacyTab({
             {/* Auto-Mapper Column Mapping */}
             {hygiene.column_mapping && Object.keys(hygiene.column_mapping).length > 0 && (
               <div className="space-y-2">
-                <h4 className="text-xs font-bold text-slate-300 flex items-center gap-1.5">
-                  <ArrowLeftRight className="w-3.5 h-3.5 text-amber-400" />
-                  نگاشت هوشمند ستون‌ها (Smart Auto-Mapper)
+                <h4 className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                  <ArrowLeftRight className="w-3.5 h-3.5 text-blue-600" />
+                  نگاشت هوشمند ستون‌ها (<bdi dir="ltr">Smart Auto-Mapper</bdi>)
                 </h4>
                 <div className="flex flex-wrap gap-2">
                   {Object.entries(hygiene.column_mapping).map(([src, dst]) => (
                     <span
                       key={src}
-                      className="text-[11px] px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 text-slate-200"
+                      className="text-[11px] px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-slate-700"
                     >
-                      <span className="text-slate-400">{src}</span>
-                      <span className="mx-1.5 text-amber-400">←</span>
-                      <span className="font-bold text-emerald-300" dir="ltr">
+                      <span className="text-slate-500">{src}</span>
+                      <span className="mx-1.5 text-blue-600">←</span>
+                      <bdi dir="ltr" className="font-bold text-emerald-700">
                         {String(dst)}
-                      </span>
+                      </bdi>
                     </span>
                   ))}
                 </div>
@@ -551,16 +596,16 @@ export default function DataPrivacyTab({
             {/* Issues & Outliers List */}
             {Array.isArray(hygiene.issues) && hygiene.issues.length > 0 && (
               <div className="space-y-2">
-                <h4 className="text-xs font-bold text-slate-300">گزارش خطاها و اصلاحات انجام‌شده</h4>
+                <h4 className="text-xs font-bold text-slate-700">گزارش خطاها و اصلاحات انجام‌شده</h4>
                 <div className="space-y-1.5">
                   {hygiene.issues.map((issue, idx) => {
                     const sev = String(issue.severity || 'INFO').toUpperCase()
                     const cls =
                       sev === 'CRITICAL' || sev === 'HIGH' || sev === 'ERROR'
-                        ? 'bg-rose-500/10 border-rose-500/30 text-rose-200'
+                        ? 'bg-red-50 border-red-200 text-red-800'
                         : sev === 'WARNING' || sev === 'MEDIUM'
-                          ? 'bg-amber-500/10 border-amber-500/30 text-amber-200'
-                          : 'bg-sky-500/10 border-sky-500/30 text-sky-200'
+                          ? 'bg-amber-50 border-amber-200 text-amber-800'
+                          : 'bg-blue-50 border-blue-200 text-blue-800'
                     return (
                       <div key={idx} className={`rounded-lg border px-3 py-2 text-xs flex items-start gap-2 ${cls}`}>
                         <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
@@ -573,21 +618,21 @@ export default function DataPrivacyTab({
             )}
           </div>
         )}
-      </section>
+      </section>}
 
       {/* =====================================================================
           SECTION 2: LIVE DEMO CRISIS INJECTION (SIMULATE ANOMALY)
          ===================================================================== */}
-      <section className="rounded-2xl bg-gradient-to-l from-rose-950/35 via-slate-900/90 to-slate-900/90 border border-rose-500/35 p-5 lg:p-6 space-y-4">
+      {settingsTab === 'stress' && <section className="rounded-2xl bg-white border border-slate-200/80 shadow-xs p-5 lg:p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-2xl bg-rose-500/15 border border-rose-500/40 text-rose-300 flex items-center justify-center">
-              <Flame className="w-5 h-5" />
-            </div>
+            <Flame className="w-5 h-5 text-slate-500 shrink-0" strokeWidth={1.6} />
             <div>
-              <h2 className="text-lg font-extrabold text-white">تزریق بحران تستی زنده (Live Demo Stress Test)</h2>
-              <p className="text-xs text-slate-400 mt-0.5">
-                مخصوص نمایش زنده جلوی داوران: تزریق شوک ناگهانی به شاخص، کشف فوری Z-Score، کاهش زنده Health Score و ساخت کارت اقدام
+              <h2 className="text-base font-semibold text-slate-900">
+                آزمایش زنده واکنش به بحران
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                اعمال افت ناگهانی روی شاخص انتخابی برای بررسی کشف سریع هشدار و ساخت خودکار اقدام پیگیری
               </p>
             </div>
           </div>
@@ -596,7 +641,7 @@ export default function DataPrivacyTab({
             type="button"
             onClick={handleResetScenario}
             disabled={resetLoading}
-            className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
+            className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-700 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
           >
             {resetLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RotateCcw className="w-3.5 h-3.5" />}
             بازنشانی سناریوی دمو
@@ -605,11 +650,11 @@ export default function DataPrivacyTab({
 
         <div className="grid md:grid-cols-12 gap-4 items-end">
           <div className="md:col-span-5">
-            <label className="block text-xs text-slate-400 mb-1.5">شاخص هدف برای تزریق بحران</label>
+            <label className="block text-xs font-medium text-slate-700 mb-1.5">شاخص هدف برای تزریق بحران</label>
             <select
               value={simMetric}
               onChange={(e) => setSimMetric(e.target.value)}
-              className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-rose-400"
+              className="w-full rounded-xl bg-slate-50 border border-slate-300 px-3.5 py-2.5 text-xs text-slate-900 focus:outline-none focus:border-red-500 focus:bg-white"
             >
               {metricOptions.map((m) => (
                 <option key={m.key} value={m.key}>
@@ -621,8 +666,8 @@ export default function DataPrivacyTab({
 
           <div className="md:col-span-4 space-y-1.5">
             <div className="flex items-center justify-between text-xs">
-              <span className="text-slate-400">شدت افت / انحراف ناگهانی</span>
-              <span className="font-extrabold text-rose-300 tabular-nums">{toFaDigits(simDropPct)}٪</span>
+              <span className="text-slate-600 font-medium">شدت افت / انحراف ناگهانی</span>
+              <span className="font-extrabold text-red-700 tabular-nums">{toFaDigits(simDropPct)}٪</span>
             </div>
             <input
               type="range"
@@ -631,7 +676,7 @@ export default function DataPrivacyTab({
               step={5}
               value={simDropPct}
               onChange={(e) => setSimDropPct(Number(e.target.value))}
-              className="w-full accent-rose-500 cursor-pointer"
+              className="w-full accent-red-600 cursor-pointer"
             />
           </div>
 
@@ -640,7 +685,7 @@ export default function DataPrivacyTab({
               type="button"
               onClick={handleSimulateAnomaly}
               disabled={simLoading}
-              className="w-full px-4 py-3 rounded-xl bg-rose-500 hover:bg-rose-400 disabled:opacity-60 text-white font-extrabold text-xs flex items-center justify-center gap-2 shadow-lg shadow-rose-500/25 transition cursor-pointer"
+              className="w-full px-4 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-60 text-white font-bold text-xs flex items-center justify-center gap-2 transition cursor-pointer"
             >
               {simLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <AlertOctagon className="w-4 h-4" />}
               تزریق بحران تستی
@@ -652,17 +697,17 @@ export default function DataPrivacyTab({
           <div
             className={`rounded-xl border px-4 py-3 text-xs space-y-1 ${
               simResult.type === 'simulated'
-                ? 'bg-rose-500/12 border-rose-500/40 text-rose-100'
-                : 'bg-emerald-500/12 border-emerald-500/40 text-emerald-100'
+                ? 'bg-red-50 border-red-200 text-red-900'
+                : 'bg-emerald-50 border-emerald-200 text-emerald-900'
             }`}
           >
             {simResult.type === 'simulated' ? (
               <>
-                <div className="font-extrabold flex items-center gap-1.5">
-                  <AlertOctagon className="w-4 h-4 text-rose-400" />
-                  بحران با موفقیت تزریق شد!
+                <div className="font-extrabold flex items-center gap-1.5 text-red-800">
+                  <AlertOctagon className="w-4 h-4 text-red-600" />
+                  بحران با موفقیت تزریق شد
                 </div>
-                <p className="text-slate-200 leading-5">
+                <p className="text-slate-700 leading-5">
                   {simResult.data?.anomaly?.title ||
                     simResult.data?.anomaly?.root_cause_summary ||
                     simResult.data?.anomaly?.summary ||
@@ -673,61 +718,53 @@ export default function DataPrivacyTab({
                 </p>
               </>
             ) : (
-              <div className="font-bold flex items-center gap-1.5">
-                <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+              <div className="font-bold flex items-center gap-1.5 text-emerald-800">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600" />
                 داده‌های دمو با موفقیت به وضعیت پاک اولیه بازنشانی شدند.
               </div>
             )}
           </div>
         )}
-      </section>
+      </section>}
 
       {/* =====================================================================
           SECTION 3: SETTINGS & PRIVACY SHIELD (PII MASKING LIVE PREVIEW)
          ===================================================================== */}
-      <section className="rounded-2xl bg-slate-900/85 border border-slate-800 p-5 lg:p-6 space-y-6">
+      {settingsTab === 'privacy' && <section className="rounded-2xl bg-white border border-slate-200/80 shadow-xs p-5 lg:p-6 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <div
-              className={`w-11 h-11 rounded-2xl border flex items-center justify-center ${
-                settingsForm.privacy_masking
-                  ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
-                  : 'bg-slate-800 border-slate-700 text-slate-400'
-              }`}
-            >
-              {settingsForm.privacy_masking ? <ShieldCheck className="w-5 h-5" /> : <Shield className="w-5 h-5" />}
-            </div>
+            {settingsForm.privacy_masking ? (
+              <ShieldCheck className="w-5 h-5 text-slate-600 shrink-0" strokeWidth={1.6} />
+            ) : (
+              <Shield className="w-5 h-5 text-slate-400 shrink-0" strokeWidth={1.6} />
+            )}
             <div>
-              <h2 className="text-lg font-extrabold text-white">تنظیمات موتور تحلیلی و سپر حریم خصوصی (Privacy Shield)</h2>
-              <p className="text-xs text-slate-400 mt-0.5">
-                ناشناس‌سازی خودکار نام افراد، نام شرکت‌ها و شماره‌های تماس پیش از ارسال به LLM + تنظیم تقویم کاری ایران
+              <h2 className="text-base font-semibold text-slate-900">
+                تنظیمات پایش و سپر حریم خصوصی
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                ناشناس‌سازی خودکار نام افراد، شرکت‌ها و شماره‌های تماس پیش از ارسال به هوش مصنوعی به همراه تقویم کاری ایران
               </p>
             </div>
           </div>
 
-          <span
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-extrabold border ${
-              settingsForm.privacy_masking
-                ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
-                : 'bg-amber-500/15 border-amber-500/40 text-amber-300'
-            }`}
-          >
-            <Lock className="w-3.5 h-3.5" />
-            {settingsForm.privacy_masking ? 'سپر حریم خصوصی فعال است' : 'سپر حریم خصوصی غیرفعال'}
+          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600">
+            <span className={`w-2 h-2 rounded-full ${settingsForm.privacy_masking ? 'bg-emerald-600' : 'bg-amber-600'}`} />
+            {settingsForm.privacy_masking ? 'سپر حریم خصوصی فعال' : 'سپر حریم خصوصی غیرفعال'}
           </span>
         </div>
 
         {/* Settings Controls Grid */}
         <div className="grid md:grid-cols-3 gap-4">
           {/* Toggle 1: Iran Weekend-Aware */}
-          <div className="rounded-xl bg-slate-950/70 border border-slate-800 p-4 flex flex-col justify-between gap-3">
+          <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 flex flex-col justify-between gap-3">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <div className="text-xs font-extrabold text-white flex items-center gap-1.5">
-                  <CalendarClock className="w-4 h-4 text-amber-400" />
+                <div className="text-xs font-extrabold text-slate-900 flex items-center gap-1.5">
+                  <CalendarClock className="w-4 h-4 text-blue-600" />
                   آگاهی از پنجشنبه و جمعه ایران
                 </div>
-                <p className="text-[11px] text-slate-400 mt-1 leading-5">
+                <p className="text-[11px] text-slate-600 mt-1 leading-5">
                   مقایسه پنجشنبه/جمعه با آخرهفته‌های مشابه و شنبه تا چهارشنبه با روزهای کاری برای جلوگیری از هشدار کاذب
                 </p>
               </div>
@@ -737,11 +774,11 @@ export default function DataPrivacyTab({
                 aria-checked={settingsForm.iran_weekend_aware}
                 onClick={() => handleSaveSettings({ iran_weekend_aware: !settingsForm.iran_weekend_aware })}
                 className={`w-11 h-6 rounded-full p-0.5 transition shrink-0 cursor-pointer ${
-                  settingsForm.iran_weekend_aware ? 'bg-amber-400' : 'bg-slate-700'
+                  settingsForm.iran_weekend_aware ? 'bg-blue-600' : 'bg-slate-300'
                 }`}
               >
                 <span
-                  className={`block w-5 h-5 rounded-full bg-slate-950 transition-transform ${
+                  className={`block w-5 h-5 rounded-full bg-white shadow-xs transition-transform ${
                     settingsForm.iran_weekend_aware ? '-translate-x-5' : 'translate-x-0'
                   }`}
                 />
@@ -750,14 +787,14 @@ export default function DataPrivacyTab({
           </div>
 
           {/* Toggle 2: Privacy Shield PII Masking */}
-          <div className="rounded-xl bg-slate-950/70 border border-slate-800 p-4 flex flex-col justify-between gap-3">
+          <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 flex flex-col justify-between gap-3">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <div className="text-xs font-extrabold text-white flex items-center gap-1.5">
-                  <ShieldCheck className="w-4 h-4 text-emerald-400" />
-                  ناشناس‌سازی خودکار (PII Masking)
+                <div className="text-xs font-extrabold text-slate-900 flex items-center gap-1.5">
+                  <ShieldCheck className="w-4 h-4 text-emerald-600" />
+                  ناشناس‌سازی خودکار (<bdi dir="ltr">PII Masking</bdi>)
                 </div>
-                <p className="text-[11px] text-slate-400 mt-1 leading-5">
+                <p className="text-[11px] text-slate-600 mt-1 leading-5">
                   جایگزینی خودکار نام مدیران، مشتریان، برندها و شماره‌ها با توکن امن پیش از ارسال به API هوش مصنوعی
                 </p>
               </div>
@@ -767,11 +804,11 @@ export default function DataPrivacyTab({
                 aria-checked={settingsForm.privacy_masking}
                 onClick={() => handleSaveSettings({ privacy_masking: !settingsForm.privacy_masking })}
                 className={`w-11 h-6 rounded-full p-0.5 transition shrink-0 cursor-pointer ${
-                  settingsForm.privacy_masking ? 'bg-emerald-400' : 'bg-slate-700'
+                  settingsForm.privacy_masking ? 'bg-emerald-600' : 'bg-slate-300'
                 }`}
               >
                 <span
-                  className={`block w-5 h-5 rounded-full bg-slate-950 transition-transform ${
+                  className={`block w-5 h-5 rounded-full bg-white shadow-xs transition-transform ${
                     settingsForm.privacy_masking ? '-translate-x-5' : 'translate-x-0'
                   }`}
                 />
@@ -779,15 +816,19 @@ export default function DataPrivacyTab({
             </div>
           </div>
 
-          {/* Slider 3: Anomaly Sensitivity Z-Score */}
-          <div className="rounded-xl bg-slate-950/70 border border-slate-800 p-4 space-y-3">
+          {/* Slider 3: Alert Detection Sensitivity (plain language, no statistical jargon) */}
+          <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-3">
             <div className="flex items-center justify-between text-xs">
-              <span className="font-extrabold text-white flex items-center gap-1.5">
-                <SlidersHorizontal className="w-4 h-4 text-sky-400" />
-                حساسیت Z-Score
+              <span className="font-semibold text-slate-900 flex items-center gap-1.5">
+                <SlidersHorizontal className="w-4 h-4 text-slate-500" strokeWidth={1.6} />
+                حساسیت تشخیص هشدار
               </span>
-              <span className="font-extrabold text-sky-300 tabular-nums" dir="ltr">
-                {settingsForm.anomaly_sensitivity.toFixed(1)}σ
+              <span className="font-semibold text-slate-700">
+                {settingsForm.anomaly_sensitivity <= 1.5
+                  ? 'حساس'
+                  : settingsForm.anomaly_sensitivity <= 2.2
+                    ? 'متعادل'
+                    : 'سخت‌گیر'}
               </span>
             </div>
             <input
@@ -799,15 +840,15 @@ export default function DataPrivacyTab({
               onChange={(e) =>
                 setSettingsForm((prev) => ({ ...prev, anomaly_sensitivity: Number(e.target.value) }))
               }
-              className="w-full accent-sky-400 cursor-pointer"
+              className="w-full accent-slate-900 cursor-pointer"
             />
-            <div className="flex items-center justify-between">
-              <span className="text-[10px] text-slate-400">حساس‌تر (۱.۲) ← متعادل (۱.۸) → سخت‌گیر (۳.۰)</span>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] text-slate-500">حساس‌تر ← متعادل → سخت‌گیر</span>
               <button
                 type="button"
                 onClick={() => handleSaveSettings()}
                 disabled={savingSettings}
-                className="px-3 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 text-[11px] font-bold cursor-pointer"
+                className="px-3 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-medium cursor-pointer shrink-0"
               >
                 {savingSettings ? '...' : 'اعمال'}
               </button>
@@ -816,24 +857,24 @@ export default function DataPrivacyTab({
         </div>
 
         {settingsSavedMsg && (
-          <div className="text-xs text-emerald-300 flex items-center gap-1.5 font-bold">
-            <CheckCircle2 className="w-4 h-4" />
+          <div className="text-xs text-emerald-700 flex items-center gap-1.5 font-bold">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
             {settingsSavedMsg}
           </div>
         )}
 
         {/* Live PII Masking Side-by-Side Preview */}
-        <div className="rounded-2xl bg-slate-950/80 border border-slate-800 p-4 lg:p-5 space-y-4">
+        <div className="rounded-2xl bg-slate-50 border border-slate-200 p-4 lg:p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-sm font-extrabold text-white flex items-center gap-2">
-              <Eye className="w-4 h-4 text-emerald-400" />
+            <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
+              <Eye className="w-4 h-4 text-emerald-600" />
               پیش‌نمایش زنده داده ناشناس‌شده ارسالی به هوش مصنوعی
             </h3>
             <button
               type="button"
               onClick={loadSettingsAndPreview}
               disabled={loadingPreview}
-              className="text-xs text-slate-400 hover:text-amber-300 flex items-center gap-1 cursor-pointer"
+              className="text-xs text-slate-600 hover:text-blue-700 font-medium flex items-center gap-1 cursor-pointer"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loadingPreview ? 'animate-spin' : ''}`} />
               بروزرسانی پیش‌نمایش
@@ -841,20 +882,20 @@ export default function DataPrivacyTab({
           </div>
 
           <div className="grid md:grid-cols-2 gap-4">
-            <div className="rounded-xl bg-slate-900 border border-slate-800 p-4 space-y-2">
-              <div className="text-[11px] font-bold text-slate-400">داده خام داخلی (فقط در دیتابیس محلی شما)</div>
-              <p className="text-xs leading-6 text-slate-200">
+            <div className="rounded-xl bg-white border border-slate-200 p-4 space-y-2">
+              <div className="text-[11px] font-bold text-slate-500">داده خام داخلی (فقط در دیتابیس محلی شما)</div>
+              <p className="text-xs leading-6 text-slate-700">
                 {privacyPreview?.original_sample ||
                   'گزارش فروشگاه آنلاین کالامارکت: آقای امیر کریمی (۰۹۱۲۳۴۵۶۷۸۹) اعلام کرد درگاه پرداخت دچار خطاست و مشتری آقای رضا محمدی (۰۹۱۹۸۷۶۵۴۳۲) موفق به پرداخت فاکتور ۸۵ میلیون تومانی نشد.'}
               </p>
             </div>
 
-            <div className="rounded-xl bg-emerald-950/25 border border-emerald-500/35 p-4 space-y-2">
-              <div className="text-[11px] font-bold text-emerald-300 flex items-center gap-1.5">
+            <div className="rounded-xl bg-emerald-50/60 border border-emerald-200 p-4 space-y-2">
+              <div className="text-[11px] font-bold text-emerald-700 flex items-center gap-1.5">
                 <Lock className="w-3.5 h-3.5" />
                 متن ناشناس‌شده ارسالی به مدل AI
               </div>
-              <p className="text-xs leading-6 text-emerald-100">
+              <p className="text-xs leading-6 text-emerald-950">
                 {settingsForm.privacy_masking
                   ? privacyPreview?.masked_sample ||
                     'گزارش [ORG_1]: [MEMBER_1] ([PHONE_1]) اعلام کرد درگاه پرداخت دچار خطاست و مشتری [PERSON_1] ([PHONE_2]) موفق به پرداخت فاکتور ۸۵ میلیون تومانی نشد.'
@@ -869,12 +910,12 @@ export default function DataPrivacyTab({
               {privacyPreview.entities_masked.map((ent, idx) => (
                 <span
                   key={idx}
-                  className="text-[11px] px-2.5 py-1 rounded-full bg-slate-900 border border-emerald-500/30 text-slate-200 flex items-center gap-1.5"
+                  className="text-[11px] px-2.5 py-1 rounded-full bg-white border border-emerald-200 text-slate-700 flex items-center gap-1.5"
                 >
-                  <span className="text-slate-400">{ent.type}:</span>
-                  <span className="line-through text-rose-300/80">{ent.original}</span>
-                  <span className="text-emerald-400">←</span>
-                  <code className="text-emerald-300 font-bold" dir="ltr">
+                  <span className="text-slate-500">{ent.type}:</span>
+                  <span className="line-through text-red-600/80">{ent.original}</span>
+                  <span className="text-emerald-600">←</span>
+                  <code className="text-emerald-700 font-bold" dir="ltr">
                     {ent.token}
                   </code>
                 </span>
@@ -884,51 +925,51 @@ export default function DataPrivacyTab({
         </div>
 
         {/* Collapsible AvalAI Live Connection Tester */}
-        <div className="rounded-xl bg-slate-950/60 border border-slate-800 p-4 space-y-3">
+        <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-3">
           <button
             type="button"
             onClick={() => setShowAiTest((v) => !v)}
-            className="w-full flex items-center justify-between text-xs font-bold text-slate-300 hover:text-white cursor-pointer"
+            className="w-full flex items-center justify-between text-xs font-bold text-slate-800 hover:text-slate-950 cursor-pointer"
           >
             <span className="flex items-center gap-2">
-              <Wifi className="w-4 h-4 text-amber-400" />
-              تست اتصال زنده AvalAI / بررسی حالت Fallback آفلاین
+              <Wifi className="w-4 h-4 text-blue-600" />
+              تست اتصال زنده <bdi dir="ltr">AvalAI</bdi> / بررسی حالت <bdi dir="ltr">Fallback</bdi> آفلاین
             </span>
-            <span className="text-amber-300">{showAiTest ? 'بستن' : 'باز کردن'}</span>
+            <span className="text-blue-700">{showAiTest ? 'بستن' : 'باز کردن'}</span>
           </button>
 
           {showAiTest && (
-            <form onSubmit={handleTestAiConnection} className="pt-2 space-y-3 border-t border-slate-800">
+            <form onSubmit={handleTestAiConnection} className="pt-3 space-y-3 border-t border-slate-200">
               <div className="grid md:grid-cols-3 gap-3">
                 <div>
-                  <label className="block text-[11px] text-slate-400 mb-1">Base URL</label>
+                  <label className="block text-[11px] font-medium text-slate-600 mb-1">Base URL</label>
                   <input
                     type="text"
                     dir="ltr"
                     value={aiTestForm.base_url}
                     onChange={(e) => setAiTestForm({ ...aiTestForm, base_url: e.target.value })}
-                    className="w-full rounded-lg bg-slate-900 border border-slate-700 px-3 py-2 text-xs text-white"
+                    className="w-full rounded-lg bg-white border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:outline-none focus:border-blue-500"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] text-slate-400 mb-1">مدل</label>
+                  <label className="block text-[11px] font-medium text-slate-600 mb-1">مدل</label>
                   <input
                     type="text"
                     dir="ltr"
                     value={aiTestForm.model}
                     onChange={(e) => setAiTestForm({ ...aiTestForm, model: e.target.value })}
-                    className="w-full rounded-lg bg-slate-900 border border-slate-700 px-3 py-2 text-xs text-white"
+                    className="w-full rounded-lg bg-white border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:outline-none focus:border-blue-500"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] text-slate-400 mb-1">API Key (اختیاری برای تست)</label>
+                  <label className="block text-[11px] font-medium text-slate-600 mb-1">API Key (اختیاری برای تست)</label>
                   <input
                     type="password"
                     dir="ltr"
                     placeholder="aa-..."
                     value={aiTestForm.api_key}
                     onChange={(e) => setAiTestForm({ ...aiTestForm, api_key: e.target.value })}
-                    className="w-full rounded-lg bg-slate-900 border border-slate-700 px-3 py-2 text-xs text-white"
+                    className="w-full rounded-lg bg-white border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:outline-none focus:border-blue-500"
                   />
                 </div>
               </div>
@@ -937,14 +978,14 @@ export default function DataPrivacyTab({
                 <button
                   type="submit"
                   disabled={aiTesting}
-                  className="px-4 py-2 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+                  className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer"
                 >
                   {aiTesting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                  اجرای تست اتصال
+                  اتصال و فعال‌سازی زنده AvalAI
                 </button>
                 {aiTestResult && (
                   <span
-                    className={`text-xs font-bold ${aiTestResult.ok ? 'text-emerald-300' : 'text-rose-300'}`}
+                    className={`text-xs font-bold ${aiTestResult.ok ? 'text-emerald-700' : 'text-red-700'}`}
                   >
                     {aiTestResult.ok
                       ? `متصل شد (${aiTestResult.latency_ms ?? '—'}ms): ${aiTestResult.reply || 'OK'}`
@@ -955,7 +996,7 @@ export default function DataPrivacyTab({
             </form>
           )}
         </div>
-      </section>
+      </section>}
     </div>
   )
 }

@@ -1,204 +1,196 @@
 import React from 'react'
 import {
-  Activity,
+  Bell,
+  Bot,
   CheckSquare,
-  ChevronLeft,
-  ChevronRight,
-  Database,
-  FileBarChart2,
-  LayoutDashboard,
+  CreditCard,
+  LayoutGrid,
   LineChart,
-  ShieldCheck,
-  SlidersHorizontal,
+  MapPin,
+  Package,
+  Settings,
   Wifi,
   WifiOff,
   X,
 } from 'lucide-react'
 import { toFaDigits } from '../../utils/format'
 
-const NAV_ITEMS = [
-  { id: 'dashboard', label: 'مرکز فرماندهی', sub: 'نمای ۶۰ ثانیه‌ای', icon: LayoutDashboard },
-  { id: 'metrics', label: 'پایش شاخص‌ها', sub: 'ناهنجاری و علت‌یابی', icon: LineChart },
-  { id: 'actions', label: 'صف اقدامات هوشمند', sub: 'اولویت و پیام آماده', icon: CheckSquare },
-  { id: 'simulator', label: 'شبیه‌ساز What-If', sub: 'تحلیل بحران و سود', icon: SlidersHorizontal },
-  { id: 'reports', label: 'گزارش مدیریتی', sub: 'چاپ PDF تک‌کلیک', icon: FileBarChart2 },
-  { id: 'data', label: 'داده و حریم خصوصی', sub: 'آپلود CSV و تنظیمات', icon: Database },
+// Calm Mercury/Stripe-grade navigation: 7 clean core destinations (secondary tools grouped inside tabs)
+const PRIMARY_NAV = [
+  { id: 'overview', label: 'داشبورد', icon: LayoutGrid },
+  { id: 'finance', label: 'مالی و چک‌ها', icon: CreditCard },
+  { id: 'inventory', label: 'انبار و فروش', icon: Package },
+  { id: 'shipments', label: 'مرسولات ایران', icon: MapPin, badgeKey: 'shipIssues' },
+  { id: 'messages', label: 'پیام‌ها و هشدارها', icon: Bell, badgeKey: 'unread', critical: true },
+  { id: 'actions', label: 'اقدامات و پیگیری‌ها', icon: CheckSquare, badgeKey: 'pendingActions' },
+  { id: 'analytics', label: 'تحلیل و گزارش PDF', icon: LineChart },
 ]
 
 export default function Sidebar({
   activeTab,
   onSelectTab,
-  collapsed,
-  onToggleCollapse,
   mobileOpen,
   onCloseMobile,
-  urgentCount = 0,
-  dataQualityScore = 96,
+  businessName,
+  reportDateJalali,
+  unreadCount = 0,
+  shipmentIssueCount = 0,
+  pendingActionsCount = 0,
   aiStatus,
-  apiSource,
-  onGoLanding,
+  onOpenAnalyst,
 }) {
   const isLiveAI = aiStatus?.mode === 'live'
 
-  const content = (
-    <div className="flex flex-col h-full">
-      {/* Brand header */}
-      <div className="flex items-center justify-between gap-2 px-4 py-4 border-b border-slate-200 dark:border-slate-800/80">
-        <button
-          onClick={onGoLanding}
-          className="flex items-center gap-3 text-right min-w-0 cursor-pointer group"
-          title="بازگشت به صفحه خوشامد"
-        >
-          <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-amber-400 via-amber-500 to-orange-500 text-slate-950 flex items-center justify-center shrink-0 shadow-md shadow-amber-500/20 group-hover:scale-105 transition">
-            <Activity className="w-5 h-5 stroke-[2.5]" />
-          </div>
-          {!collapsed && (
-            <div className="min-w-0">
-              <h1 className="font-extrabold text-sm text-slate-900 dark:text-white truncate">
-                مدیریار
-              </h1>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate" dir="ltr">
-                ModirYar AI
-              </p>
-            </div>
-          )}
-        </button>
+  const counts = {
+    unread: unreadCount,
+    shipIssues: shipmentIssueCount,
+    pendingActions: pendingActionsCount,
+  }
 
-        {/* Desktop collapse button */}
-        <button
-          onClick={onToggleCollapse}
-          className="hidden lg:flex w-7 h-7 items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
-          title={collapsed ? 'باز کردن منو' : 'جمع کردن منو'}
-        >
-          {collapsed ? <ChevronLeft className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
-        </button>
+  function renderNavButton(item) {
+    const Icon = item.icon
+    const active = activeTab === item.id || (item.id === 'analytics' && activeTab === 'reports')
+    const count = item.badgeKey ? counts[item.badgeKey] || 0 : 0
 
-        {/* Mobile close button */}
-        <button
-          onClick={onCloseMobile}
-          className="lg:hidden w-8 h-8 flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
-        >
-          <X className="w-5 h-5" />
-        </button>
-      </div>
+    return (
+      <button
+        key={item.id}
+        type="button"
+        onClick={() => {
+          onSelectTab(item.id)
+          onCloseMobile()
+        }}
+        className={`relative w-full h-9 flex items-center gap-2.5 px-3 rounded-lg text-[13px] text-start transition-colors duration-150 cursor-pointer ${
+          active
+            ? 'bg-white/[0.1] text-white font-medium'
+            : 'text-slate-400 hover:bg-white/[0.05] hover:text-slate-100 font-normal'
+        }`}
+      >
+        {active && (
+          <span
+            aria-hidden="true"
+            className="absolute inset-y-2 start-0 w-[2.5px] rounded-full bg-blue-500"
+          />
+        )}
+        <Icon
+          className={`w-[17px] h-[17px] shrink-0 ${active ? 'text-white' : 'text-slate-400'}`}
+          strokeWidth={1.6}
+        />
+        <span className="flex-1 truncate">{item.label}</span>
+        {count > 0 && (
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-medium tabular-nums text-slate-300 bg-white/[0.07] px-1.5 h-5 rounded-md">
+            {item.critical && <span className="w-1.5 h-1.5 rounded-full bg-red-500 shrink-0" />}
+            {toFaDigits(count)}
+          </span>
+        )}
+      </button>
+    )
+  }
 
-      {/* Navigation */}
-      <nav className="flex-1 p-3 space-y-1.5 overflow-y-auto">
-        {NAV_ITEMS.map((item) => {
-          const Icon = item.icon
-          const active = activeTab === item.id
-          return (
-            <button
-              key={item.id}
-              onClick={() => {
-                onSelectTab(item.id)
-                onCloseMobile()
-              }}
-              title={collapsed ? item.label : undefined}
-              className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl transition cursor-pointer group relative ${
-                active
-                  ? 'bg-gradient-to-l from-amber-400 to-amber-500 text-slate-950 font-bold shadow-md shadow-amber-500/20'
-                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80 hover:text-slate-900 dark:hover:text-white'
-              } ${collapsed ? 'justify-center' : ''}`}
-            >
-              <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-slate-950' : 'text-slate-500 dark:text-slate-400 group-hover:text-amber-500'}`} />
-              {!collapsed && (
-                <div className="flex-1 text-right min-w-0">
-                  <div className="text-xs font-bold truncate">{item.label}</div>
-                  <div
-                    className={`text-[10px] truncate ${
-                      active ? 'text-slate-900/75' : 'text-slate-400 dark:text-slate-500'
-                    }`}
-                  >
-                    {item.sub}
-                  </div>
-                </div>
-              )}
-              {item.id === 'actions' && urgentCount > 0 && (
-                <span
-                  className={`tabular-nums text-[10px] font-extrabold px-1.5 py-0.5 rounded-full ${
-                    active
-                      ? 'bg-slate-950 text-amber-300'
-                      : 'bg-rose-500 text-white'
-                  } ${collapsed ? 'absolute -top-1 -left-1' : ''}`}
-                >
-                  {toFaDigits(urgentCount)}
-                </span>
-              )}
-            </button>
-          )
-        })}
-      </nav>
-
-      {/* Bottom status panel */}
-      {!collapsed && (
-        <div className="p-3 border-t border-slate-200 dark:border-slate-800/80 space-y-2.5">
-          {/* Data Quality Score pill */}
-          <div className="rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 p-3 space-y-2">
-            <div className="flex items-center justify-between text-[11px]">
-              <span className="text-slate-500 dark:text-slate-400">نمره کیفیت داده</span>
-              <span className="font-extrabold text-emerald-600 dark:text-emerald-400 tabular-nums">
-                {toFaDigits(dataQualityScore)} / ۱۰۰
-              </span>
-            </div>
-            <div className="h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
-              <div
-                className="h-full rounded-full bg-gradient-to-l from-emerald-400 to-cyan-500 transition-all duration-500"
-                style={{ width: `${Math.min(100, Math.max(0, dataQualityScore))}%` }}
+  const sidebarContent = (
+    <div className="flex flex-col h-full bg-[#0f172a] text-slate-200 border-e border-white/[0.08]">
+      {/* Brand Row */}
+      <div className="flex items-center justify-between gap-2.5 px-4 py-4 border-b border-white/[0.07]">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-8 h-8 rounded-lg bg-white/[0.08] border border-white/[0.1] text-white flex items-center justify-center shrink-0">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" aria-hidden="true">
+              <path
+                d="M4 17L9 10L13.5 14L19.5 6.5"
+                stroke="currentColor"
+                strokeWidth="2.1"
+                strokeLinecap="round"
+                strokeLinejoin="round"
               />
-            </div>
+              <circle cx="19.5" cy="6.5" r="2.2" fill="#3b82f6" />
+            </svg>
           </div>
-
-          {/* AI Engine Status */}
-          <div className="rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 p-3 space-y-1.5">
-            <div className="flex items-center justify-between text-[11px]">
-              <span className="text-slate-500 dark:text-slate-400">وضعیت هوش مصنوعی</span>
-              <span
-                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-bold text-[10px] ${
-                  isLiveAI
-                    ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300'
-                    : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
-                }`}
-              >
-                {isLiveAI ? <Wifi className="w-3 h-3" /> : <WifiOff className="w-3 h-3" />}
-                {isLiveAI ? 'AvalAI زنده' : 'آفلاین هوشمند'}
-              </span>
+          <div className="min-w-0">
+            <div className="text-[15px] font-semibold text-white leading-tight truncate">
+              مدیر‌یار
             </div>
-            <div className="flex items-center justify-between text-[10px] text-slate-400">
-              <span className="flex items-center gap-1">
-                <ShieldCheck className="w-3 h-3 text-emerald-500" />
-                ضدتوهم (قطعی)
-              </span>
-              <span dir="ltr" className="truncate max-w-[100px]">
-                {apiSource === 'live-backend' ? aiStatus?.model || 'FastAPI' : 'Demo Preview'}
-              </span>
+            <div className="text-[11.5px] text-slate-400 leading-tight mt-0.5 truncate">
+              دستیار هوشمند مدیریت
             </div>
           </div>
         </div>
-      )}
+
+        <button
+          type="button"
+          onClick={onCloseMobile}
+          aria-label="بستن منو"
+          className="lg:hidden w-8 h-8 rounded-lg bg-white/10 text-slate-300 hover:text-white flex items-center justify-center cursor-pointer"
+        >
+          <X className="w-4 h-4" strokeWidth={1.6} />
+        </button>
+      </div>
+
+      {/* Business Context */}
+      <div className="mx-3 mt-3 mb-2 px-3 py-2.5 rounded-lg bg-white/[0.04] border border-white/[0.07]">
+        <div className="text-[12.5px] font-medium text-slate-100 leading-snug truncate">
+          {businessName || 'فروشگاه و پخش لوازم دیجیتال آوا'}
+        </div>
+        <div className="text-[11.5px] text-slate-400 mt-1 tabular-nums">
+          {toFaDigits(reportDateJalali || '۱۰ دی ۱۴۰۵')}
+        </div>
+      </div>
+
+      {/* Navigation */}
+      <nav className="flex-1 overflow-y-auto px-3 py-2 space-y-0.5" aria-label="منوی اصلی مدیر‌یار">
+        {PRIMARY_NAV.map(renderNavButton)}
+      </nav>
+
+      {/* Quiet Bottom Utilities (Settings + Smart Analyst + Connection Status) */}
+      <div className="p-3 border-t border-white/[0.07] space-y-1">
+        <button
+          type="button"
+          onClick={() => {
+            onSelectTab('privacy')
+            onCloseMobile()
+          }}
+          className={`relative w-full h-9 flex items-center gap-2.5 px-3 rounded-lg text-[13px] text-start transition-colors cursor-pointer ${
+            activeTab === 'privacy'
+              ? 'bg-white/[0.1] text-white font-medium'
+              : 'text-slate-400 hover:bg-white/[0.05] hover:text-slate-100'
+          }`}
+        >
+          <Settings className="w-[17px] h-[17px] shrink-0" strokeWidth={1.6} />
+          <span className="flex-1 truncate">تنظیمات، فایل و حریم خصوصی</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            onCloseMobile()
+            onOpenAnalyst(null)
+          }}
+          className="w-full h-9 flex items-center gap-2.5 px-3 rounded-lg text-[13px] text-start text-slate-300 hover:bg-white/[0.06] hover:text-white transition-colors cursor-pointer"
+        >
+          <Bot className="w-[17px] h-[17px] shrink-0 text-slate-400" strokeWidth={1.6} />
+          <span className="flex-1 truncate font-medium">تحلیلگر هوشمند</span>
+          {isLiveAI ? (
+            <Wifi className="w-3.5 h-3.5 text-emerald-400 shrink-0" strokeWidth={1.6} />
+          ) : (
+            <WifiOff className="w-3.5 h-3.5 text-slate-500 shrink-0" strokeWidth={1.6} />
+          )}
+        </button>
+      </div>
     </div>
   )
 
   return (
     <>
-      {/* Desktop Sidebar */}
-      <aside
-        className={`no-print hidden lg:flex flex-col shrink-0 bg-white/95 dark:bg-slate-900/90 backdrop-blur-xl border-l border-slate-200 dark:border-slate-800/90 transition-all duration-200 sticky top-0 h-screen ${
-          collapsed ? 'w-[74px]' : 'w-64'
-        }`}
-      >
-        {content}
+      <aside className="no-print hidden lg:block w-[248px] shrink-0 sticky top-0 h-screen z-40">
+        {sidebarContent}
       </aside>
 
-      {/* Mobile Drawer */}
       {mobileOpen && (
         <div className="no-print lg:hidden fixed inset-0 z-50 flex">
           <div
-            className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs"
+            className="fixed inset-0 bg-slate-950/50 backdrop-blur-[2px]"
             onClick={onCloseMobile}
           />
-          <aside className="relative z-10 w-72 max-w-[85vw] bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-800 h-full shadow-2xl">
-            {content}
+          <aside className="relative z-10 w-[248px] max-w-[85vw] h-full shadow-xl">
+            {sidebarContent}
           </aside>
         </div>
       )}
