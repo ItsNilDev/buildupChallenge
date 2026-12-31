@@ -83,7 +83,12 @@ def main() -> int:
     check("GET /api/reports", lambda: f"{len(req_json('GET', '/api/reports').get('reports', []))} reports")
 
     # 8. Settings & Privacy Shield Preview
-    check("GET /api/settings", lambda: req_json("GET", "/api/settings").get("privacy_masking"))
+    check(
+        "GET /api/settings",
+        lambda: (lambda s: s["privacy_masking"] if "privacy_masking" in s else s.get("workspace", {}).get("privacy_masking"))(
+            req_json("GET", "/api/settings")
+        ),
+    )
     check("GET /api/settings/privacy-preview", lambda: f"{len(req_json('GET', '/api/settings/privacy-preview').get('entities_masked', []))} masked entities")
 
     # 9. Sample Files Download

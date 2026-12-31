@@ -105,11 +105,32 @@ function QualityGauge({ score = 0 }) {
 export default function DataPrivacyTab({
   workspaceId,
   workspace,
+  overview,
   onDataChanged,
   onSettingsChanged,
   onWorkspaceSwitch,
+  onSwitchWorkspace,
+  onWorkspaceChange,
+  onRefresh,
   onNotify,
 }) {
+  const triggerRefresh = (payload) => {
+    onDataChanged?.(payload)
+    onRefresh?.(payload)
+  }
+  const triggerSwitch = (nextId) => {
+    if (!nextId) return
+    if (onWorkspaceSwitch) onWorkspaceSwitch(nextId)
+    else if (onSwitchWorkspace) onSwitchWorkspace(nextId)
+    else if (onWorkspaceChange) onWorkspaceChange(nextId)
+  }
+
+  // Dynamic Simulate Anomaly options from active scenario's live KPIs
+  const metricOptions =
+    Array.isArray(overview?.kpis) && overview.kpis.length > 0
+      ? overview.kpis.map((k) => ({ key: k.key, label: `${k.title} (${k.key})` }))
+      : SIMULATE_METRICS
+
   // Upload & Data Hygiene state
   const [selectedFile, setSelectedFile] = useState(null)
   const [customWorkspaceName, setCustomWorkspaceName] = useState('')
@@ -119,11 +140,17 @@ export default function DataPrivacyTab({
   const [samples, setSamples] = useState(DEFAULT_SAMPLES)
 
   // Live Crisis Simulator state
-  const [simMetric, setSimMetric] = useState('revenue')
+  const [simMetric, setSimMetric] = useState(metricOptions[0]?.key || 'revenue')
   const [simDropPct, setSimDropPct] = useState(30)
   const [simLoading, setSimLoading] = useState(false)
   const [resetLoading, setResetLoading] = useState(false)
   const [simResult, setSimResult] = useState(null)
+
+  useEffect(() => {
+    if (metricOptions.length > 0 && !metricOptions.some((m) => m.key === simMetric)) {
+      setSimMetric(metricOptions[0].key)
+    }
+  }, [workspaceId, overview?.kpis])
 
   // Settings & Privacy Shield state
   const [settingsForm, setSettingsForm] = useState({
@@ -159,15 +186,17 @@ export default function DataPrivacyTab({
         apiRequest('/api/data/samples'),
       ])
       if (settingsRes.status === 'fulfilled' && settingsRes.value) {
-        const s = settingsRes.value.settings || settingsRes.value
+        const raw = settingsRes.value
+        const s = raw.workspace || raw.settings || raw
+        const aiModel = raw.ai?.model || raw.ai_model || s.ai_model
         setSettingsForm((prev) => ({
-          iran_weekend_aware: s.iran_weekend_aware ?? prev.iran_weekend_aware,
-          privacy_masking: s.privacy_masking ?? prev.privacy_masking,
-          anomaly_sensitivity: Number(s.anomaly_sensitivity ?? prev.anomaly_sensitivity),
-          ai_model: s.ai_model || prev.ai_model,
+          iran_weekend_aware: s.iran_weekend_aware ?? raw.iran_weekend_aware ?? prev.iran_weekend_aware,
+          privacy_masking: s.privacy_masking ?? raw.privacy_masking ?? prev.privacy_masking,
+          anomaly_sensitivity: Number(s.anomaly_sensitivity ?? raw.anomaly_sensitivity ?? prev.anomaly_sensitivity),
+          ai_model: aiModel || prev.ai_model,
         }))
-        if (s.ai_model) {
-          setAiTestForm((prev) => ({ ...prev, model: s.ai_model }))
+        if (aiModel) {
+          setAiTestForm((prev) => ({ ...prev, model: aiModel }))
         }
       }
       if (previewRes.status === 'fulfilled' && previewRes.value) {
@@ -206,9 +235,9 @@ export default function DataPrivacyTab({
         body: fd,
       })
       setImportResult(res)
-      onDataChanged?.(res)
+      triggerRefresh(res)
       if (!applyToCurrent && res?.workspace?.id) {
-        onWorkspaceSwitch?.(res.workspace.id)
+        triggerSwitch(res.workspace.id)
       }
       onNotify?.('فایل با موفقیت پاک‌سازی و وارد سامانه شد.')
     } catch (err) {
@@ -256,7 +285,7 @@ export default function DataPrivacyTab({
         body: JSON.stringify(payload),
       })
       setSimResult({ type: 'simulated', data: res })
-      onDataChanged?.(res)
+      triggerRefresh(res)
       onNotify?.('بحران تستی تزریق شد و امتیاز سلامت به‌روزرسانی گردید.')
     } catch (err) {
       setErrorBanner(`خطا در تزریق بحران تستی: ${err.message}`)
@@ -277,7 +306,7 @@ export default function DataPrivacyTab({
         body: JSON.stringify(payload),
       })
       setSimResult({ type: 'reset', data: res })
-      onDataChanged?.(res)
+      triggerRefresh(res)
       onNotify?.('داده‌های سناریوی دمو به حالت اولیه بازنشانی شد.')
     } catch (err) {
       setErrorBanner(`خطا در بازنشانی سناریو: ${err.message}`)
@@ -308,7 +337,7 @@ export default function DataPrivacyTab({
       setSettingsSavedMsg('تنظیمات ذخیره شد و موتور ریاضی به‌روز گردید.')
       setTimeout(() => setSettingsSavedMsg(''), 3000)
       onSettingsChanged?.(updated)
-      onDataChanged?.(updated)
+      triggerRefresh(updated)
 
       const qs = workspaceId ? `?workspace_id=${encodeURIComponent(workspaceId)}` : ''
       const preview = await apiRequest(`/api/settings/privacy-preview${qs}`).catch(() => null)
@@ -582,7 +611,7 @@ export default function DataPrivacyTab({
               onChange={(e) => setSimMetric(e.target.value)}
               className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-rose-400"
             >
-              {SIMULATE_METRICS.map((m) => (
+              {metricOptions.map((m) => (
                 <option key={m.key} value={m.key}>
                   {m.label}
                 </option>
@@ -634,7 +663,10 @@ export default function DataPrivacyTab({
                   بحران با موفقیت تزریق شد!
                 </div>
                 <p className="text-slate-200 leading-5">
-                  {simResult.data?.anomaly?.title || simResult.data?.anomaly?.summary || 'ناهنجاری جدید روی شاخص انتخابی ثبت شد.'}
+                  {simResult.data?.anomaly?.title ||
+                    simResult.data?.anomaly?.root_cause_summary ||
+                    simResult.data?.anomaly?.summary ||
+                    'ناهنجاری جدید روی شاخص انتخابی ثبت شد.'}
                   {simResult.data?.created_action?.title
                     ? ` · اقدام خودکار ساخته‌شده: «${simResult.data.created_action.title}»`
                     : ''}

@@ -124,7 +124,8 @@ function buildFallbackWhatsapp(report) {
     .join('\n')
 }
 
-export default function ReportsTab({ workspaceId, workspaceName, onNotify }) {
+export default function ReportsTab({ workspace, workspaceId, workspaceName, onNotify }) {
+  const resolvedWorkspaceName = workspaceName || workspace?.name || ''
   const [periodType, setPeriodType] = useState('DAILY')
   const [reports, setReports] = useState([])
   const [activeReport, setActiveReport] = useState(null)
@@ -506,7 +507,7 @@ export default function ReportsTab({ workspaceId, workspaceName, onNotify }) {
                         </span>
                       </div>
                       <h1 className="text-xl lg:text-2xl font-extrabold text-white print:text-slate-950 leading-snug">
-                        {activeReport.title || `گزارش مدیریتی ${workspaceName || ''}`}
+                        {activeReport.title || `گزارش مدیریتی ${resolvedWorkspaceName}`}
                       </h1>
                       <p className="text-xs text-slate-400 print:text-slate-600 flex items-center gap-1.5">
                         <Calendar className="w-3.5 h-3.5" />
@@ -564,18 +565,21 @@ export default function ReportsTab({ workspaceId, workspaceName, onNotify }) {
                             {activeReport.kpi_table.map((row, idx) => {
                               const st = STATUS_BADGE[row.status] || STATUS_BADGE.NORMAL
                               const chg = row.change_percent
+                              const displayVal = row.formatted_value ?? row.actual ?? row.value ?? row.latest_value
+                              const displayChg =
+                                chg !== undefined && chg !== null
+                                  ? `${chg > 0 ? '+' : ''}${toFaDigits(Number(chg).toFixed(1))}%`
+                                  : row.change || '—'
                               return (
                                 <tr key={row.key || idx} className="hover:bg-slate-800/30 print:hover:bg-transparent">
                                   <td className="py-2.5 px-3 font-bold text-slate-100 print:text-slate-900">
                                     {row.title || row.name || row.key}
                                   </td>
                                   <td className="py-2.5 px-3 text-slate-200 print:text-slate-800 tabular-nums font-medium">
-                                    {row.formatted_value ? toFaDigits(row.formatted_value) : toFaDigits(row.value ?? row.latest_value)}
+                                    {toFaDigits(displayVal)}
                                   </td>
                                   <td className="py-2.5 px-3 tabular-nums" dir="ltr">
-                                    {chg !== undefined && chg !== null
-                                      ? `${chg > 0 ? '+' : ''}${toFaDigits(Number(chg).toFixed(1))}%`
-                                      : '—'}
+                                    {displayChg}
                                   </td>
                                   <td className="py-2.5 px-3">
                                     <span className={`inline-block px-2 py-0.5 rounded-full text-[11px] font-bold border ${st.cls}`}>
@@ -607,10 +611,10 @@ export default function ReportsTab({ workspaceId, workspaceName, onNotify }) {
                               ) : (
                                 <span>
                                   <strong className="text-white print:text-slate-950">{ev.title}</strong>
-                                  {ev.description ? ` — ${ev.description}` : ''}
-                                  {ev.evidence_badge ? (
+                                  {ev.description || ev.detail ? ` — ${ev.description || ev.detail}` : ''}
+                                  {ev.evidence_badge || ev.evidence ? (
                                     <span className="block text-[11px] text-slate-400 print:text-slate-600 mt-0.5">
-                                      {ev.evidence_badge}
+                                      {ev.evidence_badge || ev.evidence}
                                     </span>
                                   ) : null}
                                 </span>
@@ -637,10 +641,14 @@ export default function ReportsTab({ workspaceId, workspaceName, onNotify }) {
                               ) : (
                                 <span>
                                   <strong className="text-white print:text-slate-950">{act.title}</strong>
-                                  {act.assignee_name ? ` — مسئول: ${act.assignee_name}` : ''}
+                                  {act.assignee_name || act.assignee ? ` — مسئول: ${act.assignee_name || act.assignee}` : ''}
                                   {act.financial_impact_toman ? (
                                     <span className="block text-[11px] text-emerald-300 print:text-emerald-800 mt-0.5 tabular-nums">
                                       اثر مالی تخمینی: {formatToman(act.financial_impact_toman)}
+                                    </span>
+                                  ) : act.financial_impact ? (
+                                    <span className="block text-[11px] text-emerald-300 print:text-emerald-800 mt-0.5 tabular-nums">
+                                      اثر مالی تخمینی: {act.financial_impact}
                                     </span>
                                   ) : null}
                                 </span>
