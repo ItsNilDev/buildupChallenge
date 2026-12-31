@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ارائه تیم — BuildUp Challenge ۱۴۰۵</title>
+  <title>نَبضِ مدیر (NabzModir AI) — ارائه BuildUp Challenge ۱۴۰۵</title>
   <style>
     @import url('../frontend/node_modules/@fontsource/vazirmatn/400.css');
     @import url('../frontend/node_modules/@fontsource/vazirmatn/700.css');
@@ -11,10 +11,11 @@
 
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
-      font-family: "Vazirmatn", Tahoma, sans-serif;
+      font-family: "Vazirmatn", Tahoma, system-ui, sans-serif;
       background: #020617;
       color: #f8fafc;
       overflow: hidden;
+      font-variant-numeric: tabular-nums;
     }
     .deck {
       width: 100vw;
@@ -24,63 +25,204 @@
     .slide {
       position: absolute;
       inset: 0;
-      padding: 64px 80px;
+      padding: 48px 72px 76px;
       display: none;
       flex-direction: column;
       justify-content: center;
-      background: radial-gradient(circle at top left, rgba(245, 158, 11, 0.14), transparent 45%),
-                  radial-gradient(circle at bottom right, rgba(56, 189, 248, 0.12), transparent 45%),
-                  #020617;
+      background:
+        radial-gradient(circle at 12% 15%, rgba(245, 158, 11, 0.16), transparent 42%),
+        radial-gradient(circle at 88% 85%, rgba(56, 189, 248, 0.14), transparent 42%),
+        radial-gradient(circle at 50% 50%, rgba(16, 185, 129, 0.05), transparent 55%),
+        #020617;
     }
     .slide.active { display: flex; }
+
     .badge {
-      display: inline-block;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
       width: fit-content;
       padding: 6px 16px;
       border-radius: 999px;
-      background: rgba(245, 158, 11, 0.16);
+      background: rgba(245, 158, 11, 0.15);
       border: 1px solid rgba(245, 158, 11, 0.45);
       color: #fcd34d;
-      font-size: 15px;
+      font-size: 14px;
       font-weight: 700;
-      margin-bottom: 20px;
+      margin-bottom: 16px;
     }
-    h1 { font-size: 56px; font-weight: 800; line-height: 1.25; margin-bottom: 18px; }
-    h2 { font-size: 40px; font-weight: 800; margin-bottom: 24px; color: #f8fafc; }
-    p.lead { font-size: 23px; color: #cbd5e1; line-height: 1.8; max-width: 900px; }
-    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-top: 12px; }
-    .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; margin-top: 12px; }
+    .badge.green {
+      background: rgba(16, 185, 129, 0.15);
+      border-color: rgba(16, 185, 129, 0.45);
+      color: #6ee7b7;
+    }
+    .badge.sky {
+      background: rgba(56, 189, 248, 0.15);
+      border-color: rgba(56, 189, 248, 0.45);
+      color: #7dd3fc;
+    }
+    h1 {
+      font-size: 54px;
+      font-weight: 800;
+      line-height: 1.2;
+      margin-bottom: 16px;
+      letter-spacing: -0.01em;
+    }
+    h1 .accent { color: #fbbf24; }
+    h2 {
+      font-size: 36px;
+      font-weight: 800;
+      margin-bottom: 20px;
+      color: #f8fafc;
+      line-height: 1.3;
+    }
+    p.lead {
+      font-size: 21px;
+      color: #cbd5e1;
+      line-height: 1.8;
+      max-width: 960px;
+    }
+
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-top: 10px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; margin-top: 10px; }
+    .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-top: 12px; }
+
     .card {
       background: rgba(15, 23, 42, 0.88);
       border: 1px solid #1e293b;
-      border-radius: 20px;
-      padding: 28px;
+      border-radius: 18px;
+      padding: 22px 24px;
     }
-    .card h3 { font-size: 22px; color: #fbbf24; margin-bottom: 12px; }
-    .card p, .card li { font-size: 18px; color: #cbd5e1; line-height: 1.8; }
-    ul { padding-right: 22px; }
+    .card.amber { border-color: rgba(245, 158, 11, 0.4); background: rgba(245, 158, 11, 0.06); }
+    .card.emerald { border-color: rgba(16, 185, 129, 0.4); background: rgba(16, 185, 129, 0.06); }
+    .card.rose { border-color: rgba(244, 63, 94, 0.4); background: rgba(244, 63, 94, 0.06); }
+    .card.sky { border-color: rgba(56, 189, 248, 0.4); background: rgba(56, 189, 248, 0.06); }
+
+    .card h3 { font-size: 19px; color: #fbbf24; margin-bottom: 10px; font-weight: 800; }
+    .card.emerald h3 { color: #34d399; }
+    .card.rose h3 { color: #fb7185; }
+    .card.sky h3 { color: #38bdf8; }
+    .card p, .card li { font-size: 15.5px; color: #cbd5e1; line-height: 1.75; }
+    ul { padding-right: 20px; }
+    li + li { margin-top: 6px; }
+
+    .kpi-strip {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 14px;
+      margin-top: 26px;
+    }
+    .kpi-box {
+      background: rgba(15, 23, 42, 0.9);
+      border: 1px solid #1e293b;
+      border-radius: 16px;
+      padding: 16px 18px;
+    }
+    .kpi-box .num { font-size: 28px; font-weight: 800; color: #fbbf24; }
+    .kpi-box .lbl { font-size: 13px; color: #94a3b8; margin-top: 4px; }
+
+    .flow-row {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 14px;
+      margin-top: 14px;
+    }
+    .flow-step {
+      position: relative;
+      background: rgba(15, 23, 42, 0.92);
+      border: 1px solid #334155;
+      border-radius: 16px;
+      padding: 20px;
+    }
+    .flow-num {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 30px;
+      height: 30px;
+      border-radius: 10px;
+      background: #f59e0b;
+      color: #020617;
+      font-weight: 800;
+      font-size: 15px;
+      margin-bottom: 10px;
+    }
+    .flow-step h3 { font-size: 17px; color: #f8fafc; margin-bottom: 8px; }
+    .flow-step p { font-size: 14px; color: #cbd5e1; line-height: 1.7; }
+
+    .table-wrap {
+      margin-top: 8px;
+      border-radius: 16px;
+      overflow: hidden;
+      border: 1px solid #1e293b;
+      background: rgba(15, 23, 42, 0.9);
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 15px; }
+    th, td { padding: 12px 16px; text-align: right; border-bottom: 1px solid #1e293b; }
+    th { background: rgba(30, 41, 59, 0.75); color: #fbbf24; font-weight: 800; }
+    td { color: #e2e8f0; line-height: 1.6; }
+    tr:last-child td { border-bottom: none; }
+    .bad { color: #fda4af; }
+    .good { color: #6ee7b7; font-weight: 700; }
+
+    .formula-box {
+      background: rgba(2, 6, 23, 0.85);
+      border: 1px solid #334155;
+      border-radius: 12px;
+      padding: 12px 16px;
+      margin-top: 10px;
+      font-size: 14px;
+      color: #fde68a;
+      direction: ltr;
+      text-align: center;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+
+    .pill-row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
+    .pill {
+      padding: 7px 14px;
+      border-radius: 999px;
+      background: rgba(30, 41, 59, 0.9);
+      border: 1px solid #334155;
+      font-size: 14px;
+      color: #e2e8f0;
+      font-weight: 700;
+    }
+
     .controls {
       position: fixed;
-      bottom: 22px;
+      bottom: 18px;
       left: 32px;
       right: 32px;
       display: flex;
       justify-content: space-between;
       align-items: center;
-      font-size: 14px;
+      font-size: 13px;
       color: #94a3b8;
+      z-index: 20;
+    }
+    .progress-bar {
+      position: fixed;
+      top: 0;
+      right: 0;
+      height: 4px;
+      background: linear-gradient(90deg, #38bdf8, #f59e0b);
+      transition: width 0.25s ease;
+      z-index: 30;
     }
     .controls button {
       background: #1e293b;
       color: #f8fafc;
       border: 1px solid #334155;
-      padding: 8px 16px;
+      padding: 7px 16px;
       border-radius: 10px;
       cursor: pointer;
       font-family: inherit;
       font-weight: 700;
+      font-size: 13px;
     }
     .controls button:hover { background: #f59e0b; color: #020617; }
+
     @media print {
       body { overflow: visible; }
       .deck { height: auto; }
@@ -90,152 +232,283 @@
         width: 100vw;
         height: 100vh;
         page-break-after: always;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
       }
-      .controls { display: none; }
+      .controls, .progress-bar { display: none; }
     }
   </style>
 </head>
 <body>
+  <div class="progress-bar" id="progressBar" style="width: 14.3%;"></div>
+
   <div class="deck">
-    <!-- Slide 1 -->
+    <!-- ==================== SLIDE 1: TITLE ==================== -->
     <section class="slide active">
-      <span class="badge">BuildUp Challenge ۱۴۰۵ · دانشگاه صنعتی نوشیروانی بابل</span>
-      <h1>[نام محصول شما]</h1>
-      <p class="lead">[یک جمله کوتاه و جذاب: چه مشکلی را با هوش مصنوعی در چند ثانیه حل می‌کنیم؟]</p>
-      <div style="margin-top: 40px; color: #94a3b8; font-size: 18px;">
-        تیم: [نام تیم] · اعضا: [نام نفر ۱]، [نام نفر ۲]، [نام نفر ۳]
+      <span class="badge">چالش ۴ · BuildUp Challenge ۱۴۰۵ · دستیار هوشمند مدیر کسب‌وکار</span>
+      <h1>سامانه <span class="accent">«نَبضِ مدیر»</span> (NabzModir AI)</h1>
+      <p class="lead">
+        <strong>«۶۰ ثانیه تا تصویر شفاف کسب‌وکار؛ از داده خام و پیام‌های پراکنده تا اقدام اولویت‌دار»</strong><br />
+        اتاق فرمان پیش‌نگر و اقدام‌محور برای مدیران ایرانی — فراتر از چت‌بات صرف، ۱۰۰٪ ضدتوهم و آماده امتحان در لحظه.
+      </p>
+
+      <div class="kpi-strip">
+        <div class="kpi-box">
+          <div class="num">۶۰ ثانیه</div>
+          <div class="lbl">تصویر کامل صبحگاهی بدون نیاز به پرامپت‌نویسی</div>
+        </div>
+        <div class="kpi-box">
+          <div class="num" style="color: #34d399;">۱۰۰٪ قطعی</div>
+          <div class="lbl">محاسبه تمام اعداد و Z-Score در موتور ریاضی Python</div>
+        </div>
+        <div class="kpi-box">
+          <div class="num" style="color: #38bdf8;">۳ سناریو + CSV</div>
+          <div class="lbl">کالامارکت، رایاپارس B2B، کافه دیدار و فایل دلخواه</div>
+        </div>
+        <div class="kpi-box">
+          <div class="num" style="color: #fb7185;">ضدتحریم / آفلاین</div>
+          <div class="lbl">AvalAI زنده + موتور Fallback هوشمند بدون کرش</div>
+        </div>
+      </div>
+
+      <div style="margin-top: 28px; color: #94a3b8; font-size: 15px;">
+        تاریخ ارائه: ۱۰ دی ۱۴۰۵ · زیرساخت: FastAPI + Pandas + SQLite WAL + React 18 + Tailwind v4 + AvalAI
       </div>
     </section>
 
-    <!-- Slide 2 -->
+    <!-- ==================== SLIDE 2: PROBLEM & IRAN MARKET GAP ==================== -->
     <section class="slide">
-      <span class="badge">۱ · مسئله واقعی</span>
-      <h2>چرا این چالش مهم است؟</h2>
-      <div class="grid-3">
-        <div class="card">
-          <h3>درد اول</h3>
-          <p>[توضیح مشکل فعلی کاربران یا شرکت حامی با یک عدد یا مثال واقعی]</p>
-        </div>
-        <div class="card">
-          <h3>درد دوم</h3>
-          <p>[اتلاف زمان، خطای انسانی یا هزینه بالای روش سنتی]</p>
-        </div>
-        <div class="card">
-          <h3>فرصت امروز</h3>
-          <p>[چرا الان با LLM / هوش مصنوعی می‌توانیم ۱۰ برابر سریع‌تر حلش کنیم؟]</p>
-        </div>
+      <span class="badge">۱ · مسئله واقعی و شکاف ابزارهای بازار ایران</span>
+      <h2>چرا مدیران ایرانی از داشبوردهای فعلی و چت‌بات‌های خالی خسته‌اند؟</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th style="width: 24%;">چالش واقعی مدیر ایرانی</th>
+              <th style="width: 36%;">ضعف ابزارهای موجود (BI سنتی / چت‌بات خام)</th>
+              <th style="width: 40%;">راه‌حل مهندسی «نَبضِ مدیر»</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>توصیفی و منفعل بودن</strong></td>
+              <td class="bad">فقط نمودار خشک نشان می‌دهند؛ علت افت و اقدام بعدی را نمی‌گویند.</td>
+              <td class="good">زنجیره کامل: کشف ناهنجاری ← ریشه‌یابی ← شبیه‌ساز What-If ← کارت اقدام</td>
+            </tr>
+            <tr>
+              <td><strong>داده‌های جزیره‌ای</strong></td>
+              <td class="bad">اکسل فروش یک‌جا، پیام‌های تیم در تلگرام و بله جای دیگر است.</td>
+              <td class="good">ادغام خودکار اکسل + پیام‌های پراکنده تیم برای کشف علت واقعی بحران</td>
+            </tr>
+            <tr>
+              <td><strong>دیتای کثیف فارسی</strong></td>
+              <td class="bad">با ارقام فارسی، ي/ك عربی، ریال/تومان قاطی و ردیف خالی خطا می‌دهند.</td>
+              <td class="good">دروازه سلامت داده (Data Hygiene Gate) + نمره کیفیت ۰ تا ۱۰۰</td>
+            </tr>
+            <tr>
+              <td><strong>توهم LLM و حریم خصوصی</strong></td>
+              <td class="bad">عددسازی اشتباه مدل و نگرانی از ارسال نام مشتری و اعداد مالی به خارج.</td>
+              <td class="good">معماری هیبریدی ضدتوهم + نشان مدرک + سپر حریم خصوصی (PII Masking)</td>
+            </tr>
+            <tr>
+              <td><strong>تقویم و اقتصاد ایران</strong></td>
+              <td class="bad">هشدار کاذب در پنجشنبه/جمعه و ناتوانی در شبیه‌سازی شوک هزینه/ارز.</td>
+              <td class="good">Z-Score آگاه از پنجشنبه/جمعه ایران + شبیه‌ساز بحران با برنامه نجات</td>
+            </tr>
+          </tbody>
+        </table>
       </div>
     </section>
 
-    <!-- Slide 3 -->
+    <!-- ==================== SLIDE 3: HYBRID SOLUTION ==================== -->
     <section class="slide">
-      <span class="badge">۲ · راه‌حل ما</span>
-      <h2>محصول چطور کار می‌کند؟</h2>
-      <div class="grid-3">
-        <div class="card">
-          <h3>گام ۱: ورودی ساده</h3>
-          <p>[کاربر فایل/متن/درخواست خود را وارد می‌کند]</p>
+      <span class="badge green">۲ · راه‌حل ما: اتاق فرمان اقدام‌محور و ضدتوهم</span>
+      <h2>از داده کثیف و پیام تلگرام تا اقدام اجرایی در ۴ گام</h2>
+
+      <div class="flow-row">
+        <div class="flow-step">
+          <div class="flow-num">۱</div>
+          <h3>دروازه سلامت داده و ادغام پیام تیم</h3>
+          <p>پاک‌سازی خودکار CSV/Excel کثیف ایرانی (تومان/ریال، ردیف تکراری، ارقام فارسی) + خواندن هم‌زمان پیام‌های تلگرام و بله تیم.</p>
         </div>
-        <div class="card">
-          <h3>گام ۲: پردازش هوشمند</h3>
-          <p>[موتور AI از طریق AvalAI داده را تحلیل و ساختاردهی می‌کند]</p>
+        <div class="flow-step">
+          <div class="flow-num">۲</div>
+          <h3>موتور ریاضی قطعی (بدون توهم)</h3>
+          <p>محاسبه ۱۰۰٪ قطعی Z-Score آگاه از پنجشنبه/جمعه ایران، امتیاز سلامت (۰ تا ۱۰۰)، باند نرمال و اولویت‌بندی Impact × Urgency.</p>
         </div>
-        <div class="card">
-          <h3>گام ۳: خروجی عملیاتی</h3>
-          <p>[گزارش، هشدار، نمودار یا اقدام خودکار در چند ثانیه]</p>
+        <div class="flow-step">
+          <div class="flow-num">۳</div>
+          <h3>سپر حریم خصوصی + لایه AI</h3>
+          <p>ناشناس‌سازی نام افراد، شرکت‌ها و شماره‌ها پیش از ارسال به AvalAI، تولید تحلیل فارسی، پیش‌نویس پیام با ۳ لحن و برنامه نجات.</p>
         </div>
+        <div class="flow-step">
+          <div class="flow-num">۴</div>
+          <h3>اقدام، شبیه‌سازی و گزارش PDF</h3>
+          <p>دکمه «چرا؟» کنار هر عدد، تایید/تکمیل اقدام با اثر زنده روی Health Score، شبیه‌ساز What-If و چاپ تک‌کلیک گزارش A4.</p>
+        </div>
+      </div>
+
+      <div class="pill-row">
+        <span class="pill">تجربه بدون پرامپت (Zero-Prompt UX)</span>
+        <span class="pill">نشان مدرک (Evidence Badge) زیر هر تحلیل</span>
+        <span class="pill">پیش‌نویس پیام آماده برای بله، ایتا، تلگرام و واتساپ</span>
+        <span class="pill">ورودی صوتی فارسی (fa-IR)</span>
       </div>
     </section>
 
-    <!-- Slide 4 -->
+    <!-- ==================== SLIDE 4: LIVE DEMO SCRIPT (3 MIN) ==================== -->
     <section class="slide">
-      <span class="badge">۳ · دموی زنده</span>
-      <h2>بیایید محصول واقعی را ببینیم!</h2>
-      <div class="card" style="text-align: center; padding: 60px;">
-        <h3 style="font-size: 32px; margin-bottom: 16px;">Live Demo</h3>
-        <p style="font-size: 20px;">لینک دمو: <span dir="ltr" style="color: #38bdf8;">http://localhost:5173</span></p>
-        <p style="margin-top: 14px; color: #94a3b8;">(سناریوی ۳ قدمی: ورودی واقعی فارسی ← تحلیل زنده AI ← خروجی و داشبورد)</p>
-      </div>
-    </section>
+      <span class="badge sky">۳ · دموی زنده روی سناریوی واقعی (۳ دقیقه طلایی)</span>
+      <h2>سناریوی پیش‌فرض «فروشگاه آنلاین کالامارکت» + ۳ حرکت شگفت‌انگیز</h2>
 
-    <!-- Slide 5 -->
-    <section class="slide">
-      <span class="badge">۴ · معماری فنی و نقش AI</span>
-      <h2>ساختار پیاده‌سازی‌شده در ۵ ساعت</h2>
       <div class="grid-2">
-        <div class="card">
-          <h3>فرانت‌اند و تجربه کاربری</h3>
+        <div class="card rose">
+          <h3>۳ بحران کاشته‌شده روی ۳۰ روز داده واقعی</h3>
           <ul>
-            <li>React + Vite + Tailwind CSS (کاملاً فارسی RTL)</li>
-            <li>داشبورد زنده با نمودار Recharts</li>
-            <li>طراحی واکنش‌گرا برای دسکتاپ و موبایل</li>
+            <li><strong>بحران فروش و نرخ تبدیل:</strong> افت ۲۸٪ فروش روزانه (۶۱ میلیون تومان) و افت نرخ تبدیل وب به ۲.۱٪ در حالی که اینستاگرام ثابت است ← هم‌زمان با خطای ۵۰۲ درگاه پرداخت در پیام مدیر فنی.</li>
+            <li><strong>هشدار انبار:</strong> ۴ کالای پرفروش (۳۵٪ فروش) در آستانه اتمام با تأخیر تأمین‌کننده.</li>
+            <li><strong>هشدار پشتیبانی:</strong> جهش زمان پاسخگویی از ۱۲ به ۴۷ دقیقه با ۱۹ تیکت بی‌پاسخ.</li>
           </ul>
         </div>
-        <div class="card">
-          <h3>بک‌اند، هوش مصنوعی و تاب‌آوری</h3>
+
+        <div class="card amber">
+          <h3>اسکریپت ۳ دقیقه‌ای تست زنده توسط داوران</h3>
           <ul>
-            <li>FastAPI (Python) + دیتابیس SQLite WAL</li>
-            <li>اتصال استاندارد به AvalAI (OpenAI-compatible)</li>
-            <li>مکانیزم Fallback امن در صورت افت شبکه</li>
+            <li><strong>ثانیه ۰ تا ۳۰:</strong> ورود یک‌کلیکی به اتاق فرمان، گیج سلامت زنده و خلاصه صبحگاهی ۱۰ ثانیه‌ای.</li>
+            <li><strong>ثانیه ۳۰ تا ۸۵:</strong> کلیک روی «چرا؟» کنار افت ۲۸٪ + چسباندن پیام تلگرام تیم برای کشف علت ریشه‌ای.</li>
+            <li><strong>ثانیه ۸۵ تا ۱۳۵:</strong> تغییر لحن پیش‌نویس پیام (دوستانه ← قاطع)، زدن «انجام شد» (رشد زنده Health Score) + شبیه‌ساز What-If.</li>
+            <li><strong>ثانیه ۱۳۵ تا ۱۸۰:</strong> آپلود <code>sample-sales-dirty-iran.csv</code> ← نمره کیفیت داده + سپر حریم خصوصی + چاپ PDF A4 و تزریق بحران تستی!</li>
           </ul>
+        </div>
+      </div>
+
+      <div class="card" style="margin-top: 16px; padding: 16px 22px; display: flex; justify-content: space-between; align-items: center;">
+        <div>
+          <strong style="color: #fbbf24;">آماده تست روی گوشی داوران:</strong>
+          <span style="color: #cbd5e1; margin-right: 8px;">تبدیل سریع با <code>cloudflared</code> به لینک عمومی HTTPS + سوییچ آنی به سناریوی «رایاپارس B2B» و «کافه دیدار»</span>
+        </div>
+        <span dir="ltr" style="color: #38bdf8; font-weight: 800;">http://localhost:5173</span>
+      </div>
+    </section>
+
+    <!-- ==================== SLIDE 5: ARCHITECTURE & MATH ==================== -->
+    <section class="slide">
+      <span class="badge">۴ · معماری فنی، فرمول‌های قطعی و تاب‌آوری</span>
+      <h2>معماری هیبریدی: ریاضی برای اعداد، هوش مصنوعی برای تصمیم</h2>
+
+      <div class="grid-2">
+        <div class="card sky">
+          <h3>پشته فنی سبک، سریع و ۱۰۰٪ بومی‌سازی‌شده</h3>
+          <ul>
+            <li><strong>فرانت‌اند:</strong> React 18 + Vite 6 + Tailwind v4 + Recharts + فونت آفلاین Vazirmatn (RTL کامل با اعداد فارسی و چاپ A4).</li>
+            <li><strong>بک‌اند:</strong> FastAPI + Pandas + SQLite WAL (ذخیره پایدار، پاسخ‌گویی زیر ۱۰۰ میلی‌ثانیه).</li>
+            <li><strong>هوش مصنوعی و امنیت:</strong> اتصال استاندارد به AvalAI با اعتبارسنجی Pydantic + لایه <code>Privacy Shield</code> + <strong>Fallback هوشمند آفلاین</strong>.</li>
+          </ul>
+        </div>
+
+        <div class="card emerald">
+          <h3>موتور ریاضی شفاف (Anti-Hallucination Core)</h3>
+          <p><strong>۱. ناهنجاری آگاه از پنجشنبه/جمعه ایران:</strong> مقایسه جداگانه روزهای کاری و تعطیلات ایران (نمونه شاخص: کشف افت ۲۱٪ پنجشنبه کافه دیدار که Z-Score عادی آن را نمی‌بیند!).</p>
+          <div class="formula-box">Z = (x_latest - μ_cohort) / σ_cohort  |  |Z| ≥ 2.3 ⇒ CRITICAL</div>
+          <div class="formula-box">Health = 100 - 16·Critical - 7·Warning + 4·UrgentDone</div>
+          <div class="formula-box">Priority = round((0.55·Impact + 0.45·Urgency) × 10)</div>
         </div>
       </div>
     </section>
 
-    <!-- Slide 6 -->
+    <!-- ==================== SLIDE 6: BUSINESS MODEL & ROADMAP ==================== -->
     <section class="slide">
-      <span class="badge">۵ · مدل کسب‌وکار و نقشه راه</span>
-      <h2>ارزش برای شرکت حامی و گام‌های بعدی</h2>
+      <span class="badge green">۵ · ارزش کسب‌وکار، مدل درآمد و نقشه راه</span>
+      <h2>قابل استفاده از امروز برای هزاران SME و فروشگاه ایرانی</h2>
+
       <div class="grid-2">
-        <div class="card">
-          <h3>مدل درآمد / ارزش کسب‌وکار</h3>
+        <div class="card amber">
+          <h3>ارزش ملموس و مدل درآمدی</h3>
           <ul>
-            <li>کاهش هزینه و زمان پردازش تا [X]%</li>
-            <li>ارائه به‌صورت SaaS / API سازمانی (B2B)</li>
-            <li>قابلیت یکپارچه‌سازی با سامانه‌های فعلی شرکت</li>
+            <li><strong>کاهش ۹۰٪ زمان پایش روزانه:</strong> تبدیل ۹۰ دقیقه بررسی اکسل و تلگرام به یک خلاصه ۶۰ ثانیه‌ای با اقدام آماده.</li>
+            <li><strong>حفاظت مستقیم از درآمد:</strong> کشف خطای درگاه یا اتمام موجودی پرفروش‌ها در ۱۵ دقیقه اول به‌جای پایان هفته.</li>
+            <li><strong>مدل اشتراک SaaS پلکانی:</strong> پایه (فروشگاه‌های کوچک با آپلود فایل)، حرفه‌ای (اتصال API و پیام‌رسان تیم) و سازمانی (نصب امن On-Premise با سپر حریم خصوصی).</li>
           </ul>
         </div>
+
         <div class="card">
           <h3>نقشه راه ۳ ماه آینده</h3>
           <ul>
-            <li>ماه ۱: اتصال به دیتابیس و API واقعی حامی</li>
-            <li>ماه ۲: پایلوت محدود با کاربران واقعی و ارزیابی دقت</li>
-            <li>ماه ۳: استقرار ابری و انتشار نسخه عملیاتی</li>
+            <li><strong>ماه ۱ (یکپارچه‌سازی بومی):</strong> اتصال مستقیم به نرم‌افزارهای حسابداری و CRM ایرانی (سپیدار، هلو، دیدار) + ربات دریافت خودکار گزارش روزانه در بله و تلگرام.</li>
+            <li><strong>ماه ۲ (پایلوت واقعی):</strong> استقرار روی ۲۰ کسب‌وکار فروشگاهی، B2B و زنجیره‌ای و کالیبراسیون مدل پیش‌بینی نقدینگی و موجودی.</li>
+            <li><strong>ماه ۳ (مقیاس‌پذیری):</strong> هشدار پوش لحظه‌ای موبایل، اتصال به درگاه‌های پیامکی و انتشار نسخه سازمانی با مدل‌های محلی.</li>
           </ul>
         </div>
       </div>
     </section>
 
-    <!-- Slide 7 -->
+    <!-- ==================== SLIDE 7: CLOSING & Q&A ==================== -->
     <section class="slide" style="text-align: center; align-items: center;">
-      <span class="badge">سپاس از توجه داوران و حامیان</span>
-      <h1>آماده پرسش و پاسخ هستیم!</h1>
-      <p class="lead" style="margin-top: 12px;">[نام محصول] — تیم [نام تیم]</p>
+      <span class="badge green">سپاس از توجه داوران و حامیان BuildUp Challenge ۱۴۰۵</span>
+      <h1><span class="accent">نَبضِ مدیر</span> — آماده امتحان زنده روی گوشی شما!</h1>
+      <p class="lead" style="margin-top: 8px;">
+        فراتر از یک چت‌بات: اتاق فرمان ۶۰ ثانیه‌ای، ضدتوهم، آگاه از تقویم ایران، حافظ حریم خصوصی و آماده اقدام.
+      </p>
+
+      <div class="grid-4" style="width: 100%; max-width: 1020px; margin-top: 28px; text-align: right;">
+        <div class="card">
+          <h3>ضدتوهم</h3>
+          <p>۱۰۰٪ محاسبات عددی قطعی با نشان مدرک شفاف</p>
+        </div>
+        <div class="card emerald">
+          <h3>سپر حریم خصوصی</h3>
+          <p>ناشناس‌سازی خودکار PII با پیش‌نمایش زنده</p>
+        </div>
+        <div class="card sky">
+          <h3>ادغام داده + تیم</h3>
+          <p>تطبیق اکسل کثیف فارسی با پیام‌های تلگرام و بله</p>
+        </div>
+        <div class="card amber">
+          <h3>از تحلیل تا اجرا</h3>
+          <p>پیش‌نویس ۳ لحنه، شبیه‌ساز What-If و چاپ PDF</p>
+        </div>
+      </div>
+
+      <p style="margin-top: 28px; font-size: 20px; font-weight: 800; color: #f8fafc;">
+        آماده پرسش و پاسخ و تست زنده هستیم!
+      </p>
     </section>
   </div>
 
   <div class="controls">
-    <div>کلیدهای جهت‌نما (→ / ←) یا Print به PDF (Ctrl+P)</div>
+    <div>کلیدهای جهت‌نما (← / →) یا Space برای جابه‌جایی · Ctrl+P برای ذخیره PDF</div>
     <div style="display: flex; gap: 10px; align-items: center;">
-      <button onclick="prev()">قبلی</button>
-      <span id="counter">1 / 7</span>
-      <button onclick="next()">بعدی</button>
+      <button type="button" onclick="prev()">قبلی</button>
+      <span id="counter">۱ / ۷</span>
+      <button type="button" onclick="next()">بعدی</button>
     </div>
   </div>
 
   <script>
     const slides = [...document.querySelectorAll('.slide')];
+    const progressBar = document.getElementById('progressBar');
+    const faDigits = ['۰', '۱', '۲', '۳', '۴', '۵', '۶', '۷', '۸', '۹'];
+    const toFa = (n) => String(n).replace(/\d/g, (d) => faDigits[Number(d)]);
     let idx = 0;
+
     function show(n) {
       idx = (n + slides.length) % slides.length;
       slides.forEach((s, i) => s.classList.toggle('active', i === idx));
-      document.getElementById('counter').textContent = `${idx + 1} / ${slides.length}`;
+      document.getElementById('counter').textContent = `${toFa(idx + 1)} / ${toFa(slides.length)}`;
+      progressBar.style.width = `${((idx + 1) / slides.length) * 100}%`;
     }
     function next() { show(idx + 1); }
     function prev() { show(idx - 1); }
+
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'ArrowLeft' || e.key === ' ' || e.key === 'PageDown') next();
-      if (e.key === 'ArrowRight' || e.key === 'PageUp') prev();
+      if (e.key === 'ArrowLeft' || e.key === ' ' || e.key === 'PageDown') {
+        e.preventDefault();
+        next();
+      }
+      if (e.key === 'ArrowRight' || e.key === 'PageUp') {
+        e.preventDefault();
+        prev();
+      }
     });
   </script>
 </body>
