@@ -189,7 +189,11 @@ async def _call_structured_llm(
             response_format={"type": "json_object"},
             temperature=0.25,
         )
-        raw = resp.choices[0].message.content or "{}"
+        raw = (resp.choices[0].message.content or "{}").strip()
+        if raw.startswith("```"):
+            raw = raw.strip("`")
+            if raw.lower().startswith("json"):
+                raw = raw[4:].strip()
         parsed_dict = json.loads(raw)
         if privacy_on and reverse_map:
             parsed_dict = unmask_obj(parsed_dict, reverse_map)

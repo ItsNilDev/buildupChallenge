@@ -19,9 +19,11 @@ import {
 import { copyToClipboard, toFaDigits } from '../../utils/format'
 
 const FAST_MODELS = [
-  { id: 'gpt-6.1-terra', label: 'gpt-6.1-terra (سریع و سبک)' },
-  { id: 'gpt-4o-mini', label: 'gpt-4o-mini' },
-  { id: 'gemini-2.5-flash', label: 'gemini-2.5-flash' },
+  { id: 'gpt-6.1-terra', label: 'gpt-6.1-terra (پیش‌فرض · سریع)' },
+  { id: 'gpt-5.4-mini', label: 'gpt-5.4-mini (خیلی سریع)' },
+  { id: 'deepseek-v4.1-flash', label: 'deepseek-v4.1-flash (فلش)' },
+  { id: 'gpt-6.1-sol', label: 'gpt-6.1-sol (تحلیلی)' },
+  { id: 'claude-sonnet-5-6', label: 'claude-sonnet-5-6 (دقیق)' },
 ]
 
 export default function AnalystDrawer({
