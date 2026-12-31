@@ -38,6 +38,7 @@ export default function Sidebar({
   pendingActionsCount = 0,
   aiStatus,
   onOpenAnalyst,
+  onBackToLanding,
 }) {
   const isLiveAI = aiStatus?.mode === 'live'
 
@@ -91,7 +92,15 @@ export default function Sidebar({
     <div className="flex flex-col h-full bg-[#0f172a] text-slate-200 border-e border-white/[0.08]">
       {/* Brand Row */}
       <div className="flex items-center justify-between gap-2.5 px-4 py-4 border-b border-white/[0.07]">
-        <div className="flex items-center gap-3 min-w-0">
+        <button
+          type="button"
+          onClick={() => {
+            onCloseMobile()
+            onBackToLanding?.()
+          }}
+          title="بازگشت به صفحه معرفی مدیر‌یار"
+          className="flex items-center gap-3 min-w-0 text-start rounded-lg hover:opacity-90 transition-opacity cursor-pointer"
+        >
           <div className="w-8 h-8 rounded-lg bg-white/[0.08] border border-white/[0.1] text-white flex items-center justify-center shrink-0">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" aria-hidden="true">
               <path
@@ -112,7 +121,7 @@ export default function Sidebar({
               دستیار هوشمند مدیریت
             </div>
           </div>
-        </div>
+        </button>
 
         <button
           type="button"

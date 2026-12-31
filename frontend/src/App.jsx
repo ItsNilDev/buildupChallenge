@@ -3,6 +3,7 @@ import { CheckCircle2, Info, ShieldAlert, X } from 'lucide-react'
 import { api } from './api'
 import Sidebar from './components/layout/Sidebar'
 import TopBar from './components/layout/TopBar'
+import LandingScreen from './components/layout/LandingScreen'
 import OverviewView from './components/ops/OverviewView'
 import MessagesAlertsView from './components/ops/MessagesAlertsView'
 import ShipmentsMapView from './components/ops/ShipmentsMapView'
@@ -13,7 +14,6 @@ import ActionsCenterView from './components/ops/ActionsCenterView'
 import AnalyticsHubView from './components/ops/AnalyticsHubView'
 import MessageDraftModal from './components/actions/MessageDraftModal'
 import AnalystDrawer from './components/analyst/AnalystDrawer'
-import ReportsTab from './components/reports/ReportsTab'
 import DataPrivacyTab from './components/data/DataPrivacyTab'
 
 const VIEW_TITLES = {
@@ -30,6 +30,9 @@ const VIEW_TITLES = {
 }
 
 export default function App() {
+  const [showLanding, setShowLanding] = useState(
+    () => typeof window !== 'undefined' && window.location.hash !== '#app'
+  )
   const [activeTab, setActiveTab] = useState('overview')
   const [entrySubTab, setEntrySubTab] = useState('cargo')
   const [role, setRole] = useState('ceo')
@@ -69,6 +72,36 @@ export default function App() {
   // Keep clean Light theme (prototype default)
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', 'light')
+  }, [])
+
+  // Sync browser Back/Forward with #app hash
+  useEffect(() => {
+    const syncFromHash = () => {
+      setShowLanding(window.location.hash !== '#app')
+    }
+    window.addEventListener('hashchange', syncFromHash)
+    window.addEventListener('popstate', syncFromHash)
+    return () => {
+      window.removeEventListener('hashchange', syncFromHash)
+      window.removeEventListener('popstate', syncFromHash)
+    }
+  }, [])
+
+  const handleEnterApp = useCallback((targetTab = 'overview') => {
+    if (targetTab) setActiveTab(targetTab)
+    setShowLanding(false)
+    if (window.location.hash !== '#app') {
+      window.history.pushState(null, '', '#app')
+    }
+    window.scrollTo({ top: 0, behavior: 'instant' })
+  }, [])
+
+  const handleBackToLanding = useCallback(() => {
+    setShowLanding(true)
+    if (window.location.hash === '#app') {
+      window.history.pushState(null, '', window.location.pathname + window.location.search)
+    }
+    window.scrollTo({ top: 0, behavior: 'instant' })
   }, [])
 
   const loadAll = useCallback(
@@ -416,6 +449,16 @@ export default function App() {
     [workspaces, activeWorkspaceId, overview, opsData]
   )
 
+  if (showLanding) {
+    return (
+      <LandingScreen
+        onEnter={handleEnterApp}
+        opsData={opsData}
+        reportDateJalali={opsData?.report_date_jalali || overview?.today_jalali}
+      />
+    )
+  }
+
   return (
     <div className="min-h-screen flex bg-[#f4f6f9] text-slate-900">
       {/* Prototype Deep-Navy Fixed RTL Sidebar */}
@@ -431,6 +474,7 @@ export default function App() {
         pendingActionsCount={pendingActionsCount}
         aiStatus={overview?.ai_status}
         onOpenAnalyst={handleOpenAnalyst}
+        onBackToLanding={handleBackToLanding}
       />
 
       {/* Main Content Shell */}
