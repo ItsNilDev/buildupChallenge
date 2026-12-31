@@ -1,9 +1,9 @@
-import { demoFallback } from './mock/demoFallback'
-
 const API_BASE = ''
+const DEFAULT_TIMEOUT_MS = 25000
 
 let lastSource = 'live-backend'
 const listeners = new Set()
+let cachedFallbackPromise = null
 
 export function getApiSource() {
   return lastSource
@@ -21,36 +21,92 @@ function setApiSource(src) {
   }
 }
 
-async function request(path, options = {}, fallbackFn = null) {
+async function getDemoFallback() {
+  if (!cachedFallbackPromise) {
+    cachedFallbackPromise = import('./mock/demoFallback').then((m) => m.demoFallback)
+  }
+  return cachedFallbackPromise
+}
+
+function formatApiErrorDetail(errData, status) {
+  const detail = errData?.detail
+  if (typeof detail === 'string' && detail.trim()) return detail
+  if (Array.isArray(detail) && detail.length > 0) {
+    const msgs = detail.slice(0, 2).map((item) => {
+      if (typeof item === 'string') return item
+      const field = Array.isArray(item?.loc) ? item.loc[item.loc.length - 1] : ''
+      const msg = item?.msg || 'مقدار نامعتبر'
+      return field ? `فیلد ${field}: ${msg}` : msg
+    })
+    return `خطای اعتبارسنجی ورودی — ${msgs.join(' | ')}`
+  }
+  if (detail && typeof detail === 'object') {
+    return detail.message || `خطای سرور (${status})`
+  }
+  return `خطای سرور (${status})`
+}
+
+async function request(path, options = {}, fallbackFn = null, timeoutMs = DEFAULT_TIMEOUT_MS) {
+  const controller = new AbortController()
+  const externalSignal = options.signal
+  let timedOut = false
+
+  const onExternalAbort = () => controller.abort()
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      throw new DOMException('Aborted', 'AbortError')
+    }
+    externalSignal.addEventListener('abort', onExternalAbort, { once: true })
+  }
+
+  const timer = setTimeout(() => {
+    timedOut = true
+    controller.abort()
+  }, timeoutMs)
+
   try {
-    const res = await fetch(`${API_BASE}${path}`, options)
+    const res = await fetch(`${API_BASE}${path}`, { ...options, signal: controller.signal })
     const contentType = res.headers.get('content-type') || ''
     if (!res.ok) {
+      // Only fall back to offline demo on gateway/proxy outage (502/503/504), NEVER on real 404/405/422!
       const isProxyDown =
-        [404, 405, 502, 503, 504].includes(res.status) ||
+        [502, 503, 504].includes(res.status) ||
         (res.status === 500 && !contentType.includes('application/json'))
       if (fallbackFn && isProxyDown) {
         setApiSource('demo-preview')
-        return await fallbackFn()
+        const fb = await getDemoFallback()
+        return await fallbackFn(fb)
       }
       const errData = contentType.includes('application/json')
         ? await res.json().catch(() => ({}))
         : {}
-      if (fallbackFn && res.status >= 500 && !errData.detail) {
-        setApiSource('demo-preview')
-        return await fallbackFn()
-      }
-      throw new Error(errData.detail || `خطای سرور (${res.status})`)
+      throw new Error(formatApiErrorDetail(errData, res.status))
     }
     const data = await res.json().catch(() => ({}))
     setApiSource('live-backend')
     return data
   } catch (err) {
-    if (fallbackFn && (err instanceof TypeError || err.message?.includes('Failed to fetch'))) {
+    if (err?.name === 'AbortError' && !timedOut) {
+      throw err
+    }
+    const isNetworkErr =
+      timedOut ||
+      err instanceof TypeError ||
+      String(err?.message || '').includes('Failed to fetch')
+    if (fallbackFn && isNetworkErr) {
       setApiSource('demo-preview')
-      return await fallbackFn()
+      const fb = await getDemoFallback()
+      return await fallbackFn(fb)
+    }
+    if (timedOut) {
+      throw new Error('زمان پاسخ سرور به پایان رسید. لطفاً مجدداً تلاش کنید.')
     }
     throw err
+  } finally {
+    clearTimeout(timer)
+    if (externalSignal) {
+      externalSignal.removeEventListener('abort', onExternalAbort)
+    }
   }
 }
 
@@ -64,8 +120,9 @@ function qs(params = {}) {
 }
 
 export const api = {
-  // ===== Operational ERP, Logistics, Finance, Inventory & Entry Studio (Prototype Fused) =====
-  getOpsDashboard: (role = 'ceo') => request(`/api/dashboard${qs({ role })}`),
+  // ===== Operational ERP, Logistics, Finance, Inventory & Entry Studio =====
+  getOpsDashboard: (role = 'ceo', opts = {}) =>
+    request(`/api/dashboard${qs({ role })}`, opts),
   executeOpsAction: (actionId, note = '') =>
     request(`/api/ops/actions/${encodeURIComponent(actionId)}/execute`, {
       method: 'POST',
@@ -136,7 +193,8 @@ export const api = {
       ai_model: 'gpt-6.1-terra',
       has_api_key: false,
     })),
-  getWorkspaces: () => request('/api/workspaces', {}, () => demoFallback.getWorkspaces()),
+  getWorkspaces: (opts = {}) =>
+    request('/api/workspaces', opts, (fb) => fb.getWorkspaces()),
   switchWorkspace: (workspace_id) =>
     request(
       '/api/workspaces/switch',
@@ -145,10 +203,10 @@ export const api = {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ workspace_id }),
       },
-      () => demoFallback.switchWorkspace(workspace_id)
+      (fb) => fb.switchWorkspace(workspace_id)
     ),
-  getOverview: (workspace_id) =>
-    request(`/api/overview${qs({ workspace_id })}`, {}, () => demoFallback.getOverview(workspace_id)),
+  getOverview: (workspace_id, opts = {}) =>
+    request(`/api/overview${qs({ workspace_id })}`, opts, (fb) => fb.getOverview(workspace_id)),
   generateBriefing: (workspace_id) =>
     request(
       '/api/briefing/generate',
@@ -157,10 +215,10 @@ export const api = {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ workspace_id }),
       },
-      () => demoFallback.generateBriefing(workspace_id)
+      (fb) => fb.generateBriefing(workspace_id)
     ),
-  getMetrics: (workspace_id) =>
-    request(`/api/metrics${qs({ workspace_id })}`, {}, () => demoFallback.getMetrics(workspace_id)),
+  getMetrics: (workspace_id, opts = {}) =>
+    request(`/api/metrics${qs({ workspace_id })}`, opts, (fb) => fb.getMetrics(workspace_id)),
   simulateAnomaly: (payload = {}) =>
     request(
       '/api/metrics/simulate-anomaly',
@@ -169,7 +227,7 @@ export const api = {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       },
-      () => demoFallback.simulateAnomaly(payload)
+      (fb) => fb.simulateAnomaly(payload)
     ),
   resetScenario: (workspace_id) =>
     request(
@@ -179,13 +237,13 @@ export const api = {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ workspace_id }),
       },
-      () => demoFallback.resetScenario(workspace_id)
+      (fb) => fb.resetScenario(workspace_id)
     ),
-  getActions: (workspace_id, filters = {}) =>
+  getActions: (workspace_id, filters = {}, opts = {}) =>
     request(
       `/api/actions${qs({ workspace_id, ...filters })}`,
-      {},
-      () => demoFallback.getActions(workspace_id, filters)
+      opts,
+      (fb) => fb.getActions(workspace_id, filters)
     ),
   createAction: (payload) =>
     request(
@@ -195,17 +253,17 @@ export const api = {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       },
-      () => demoFallback.createAction(payload)
+      (fb) => fb.createAction(payload)
     ),
-  updateAction: (id, patch) =>
+  updateAction: (id, patch, workspace_id) =>
     request(
-      `/api/actions/${id}`,
+      `/api/actions/${id}${qs({ workspace_id })}`,
       {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(patch),
       },
-      () => demoFallback.updateAction(id, patch)
+      (fb) => fb.updateAction(id, patch)
     ),
   reprioritizeActions: (workspace_id) =>
     request(
@@ -215,10 +273,10 @@ export const api = {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ workspace_id }),
       },
-      () => demoFallback.reprioritizeActions(workspace_id)
+      (fb) => fb.reprioritizeActions(workspace_id)
     ),
   getTeamNotes: (workspace_id) =>
-    request(`/api/context/notes${qs({ workspace_id })}`, {}, () => demoFallback.getTeamNotes(workspace_id)),
+    request(`/api/context/notes${qs({ workspace_id })}`, {}, (fb) => fb.getTeamNotes(workspace_id)),
   correlateContext: (payload) =>
     request(
       '/api/context/correlate',
@@ -227,58 +285,61 @@ export const api = {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       },
-      () => demoFallback.correlateContext(payload)
+      (fb) => fb.correlateContext(payload)
     ),
-  runSimulator: (payload) =>
+  runSimulator: (payload, opts = {}) =>
     request(
       '/api/simulator/run',
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
+        ...opts,
       },
-      () => demoFallback.runSimulator(payload)
+      (fb) => fb.runSimulator(payload)
     ),
-  analystChat: (payload) =>
+  analystChat: (payload, opts = {}) =>
     request(
       '/api/analyst/chat',
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
+        ...opts,
       },
-      () => demoFallback.analystChat(payload)
+      (fb) => fb.analystChat(payload),
+      30000
     ),
-  getAnalystHistory: (workspace_id) =>
+  getAnalystHistory: (workspace_id, opts = {}) =>
     request(
       `/api/analyst/history${qs({ workspace_id })}`,
-      {},
-      () => demoFallback.getAnalystHistory(workspace_id)
+      opts,
+      (fb) => fb.getAnalystHistory(workspace_id)
     ),
   clearAnalystHistory: (workspace_id) =>
     request(
       `/api/analyst/history${qs({ workspace_id })}`,
       { method: 'DELETE' },
-      () => demoFallback.clearAnalystHistory(workspace_id)
+      (fb) => fb.clearAnalystHistory(workspace_id)
     ),
   importData: (file, workspace_name, apply_to_workspace_id) => {
     const fd = new FormData()
     fd.append('file', file)
     if (workspace_name) fd.append('workspace_name', workspace_name)
     if (apply_to_workspace_id) fd.append('apply_to_workspace_id', apply_to_workspace_id)
-    return request('/api/data/import', { method: 'POST', body: fd }, () =>
-      demoFallback.importData(file, workspace_name)
+    return request('/api/data/import', { method: 'POST', body: fd }, (fb) =>
+      fb.importData(file, workspace_name)
     )
   },
   getDataSamples: () =>
     request('/api/data/samples', {}, () => ({
       samples: [
-        { filename: 'sample-sales-dirty-iran.csv', label: 'فایل فروش کثیف فارسی (CSV)' },
-        { filename: 'sample-team-messages.txt', label: 'پیام‌های نمونه تیم' },
+        { filename: 'sample-sales-dirty-iran.csv', title: 'فایل فروش کثیف فارسی (CSV)' },
+        { filename: 'sample-team-messages.txt', title: 'پیام‌های نمونه تیم' },
       ],
     })),
-  getReports: (workspace_id) =>
-    request(`/api/reports${qs({ workspace_id })}`, {}, () => demoFallback.getReports(workspace_id)),
+  getReports: (workspace_id, opts = {}) =>
+    request(`/api/reports${qs({ workspace_id })}`, opts, (fb) => fb.getReports(workspace_id)),
   createReport: (payload) =>
     request(
       '/api/reports',
@@ -287,11 +348,12 @@ export const api = {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       },
-      () => demoFallback.createReport(payload)
+      (fb) => fb.createReport(payload)
     ),
-  getReportById: (id) => request(`/api/reports/${id}`),
+  getReportById: (id, workspace_id, opts = {}) =>
+    request(`/api/reports/${id}${qs({ workspace_id })}`, opts),
   getSettings: (workspace_id) =>
-    request(`/api/settings${qs({ workspace_id })}`, {}, () => demoFallback.getSettings(workspace_id)),
+    request(`/api/settings${qs({ workspace_id })}`, {}, (fb) => fb.getSettings(workspace_id)),
   updateSettings: (payload) =>
     request(
       '/api/settings',
@@ -300,13 +362,13 @@ export const api = {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       },
-      () => demoFallback.updateSettings(payload)
+      (fb) => fb.updateSettings(payload)
     ),
   getPrivacyPreview: (workspace_id) =>
     request(
       `/api/settings/privacy-preview${qs({ workspace_id })}`,
       {},
-      () => demoFallback.getPrivacyPreview(workspace_id)
+      (fb) => fb.getPrivacyPreview(workspace_id)
     ),
   testAI: (payload) =>
     request(
@@ -314,7 +376,17 @@ export const api = {
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({ activate: false, ...payload }),
+      },
+      () => ({ ok: false, detail: 'بک‌اند در دسترس نیست.' })
+    ),
+  activateAI: (payload) =>
+    request(
+      '/api/settings/activate-ai',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...payload, activate: true }),
       },
       () => ({ ok: false, detail: 'بک‌اند در دسترس نیست.' })
     ),

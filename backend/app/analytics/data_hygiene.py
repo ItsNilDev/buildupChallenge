@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import csv
 import io
 import re
 from datetime import date, timedelta
@@ -8,6 +9,7 @@ from typing import Any
 
 import pandas as pd
 
+from ..file_parser import MAX_TABLE_ROWS, verify_xlsx_zip_safety
 from ..persian import (
     format_percent_signed,
     normalize_persian_text,
@@ -16,6 +18,8 @@ from ..persian import (
 )
 
 # Smart Auto-Mapper vocabulary for Persian & English messy headers
+# Note: Use word-safe matching for short Latin tokens (like `cr`, `roi`, `aov`) to avoid false matches
+# such as `credit_score` or `description`, and keep `ticket` strictly on support metrics (NOT aov!).
 COLUMN_PATTERNS: list[tuple[str, dict[str, Any], list[str]]] = [
     (
         "revenue",
@@ -35,7 +39,7 @@ COLUMN_PATTERNS: list[tuple[str, dict[str, Any], list[str]]] = [
     (
         "aov",
         {"title": "میانگین سبد خرید", "unit": "تومان", "direction": "UP_IS_GOOD", "weight": 0.9},
-        ["سبد", "میانگین فاکتور", "aov", "avg_order", "ticket"],
+        ["سبد", "میانگین فاکتور", "میانگین سفارش", "aov", "avg_order"],
     ),
     (
         "support_response_min",
@@ -59,13 +63,34 @@ COLUMN_PATTERNS: list[tuple[str, dict[str, Any], list[str]]] = [
     ),
 ]
 
-DATE_HINTS = ["تاریخ", "روز", "date", "day", "time", "زمان"]
+# Additive KPIs should be SUMMED across segments on the same date (not averaged)
+ADDITIVE_KPI_KEYS = frozenset({"revenue", "orders_count", "overdue_invoices", "stockout_risk_count"})
+
+# Strict date header hints (removed generic "روز"/"زمان" that collide with "فروش روزانه" / "زمان پاسخگویی"!)
+DATE_HINTS = ["تاریخ", "date", "timestamp", "تاریخ ثبت", "تاریخ فاکتور", "روز کاری"]
+EXACT_DATE_HINTS = frozenset({"روز", "day", "time", "زمان"})
 SEGMENT_HINTS = ["کانال", "شعبه", "محصول", "دسته", "بخش", "channel", "branch", "segment", "category", "product"]
+
+
+def _hint_matches(norm_header: str, hint: str) -> bool:
+    """Word-boundary aware matcher for short ASCII abbreviations, substring for Persian/longer words."""
+    if hint.isascii() and len(hint) <= 4:
+        return bool(re.search(rf"(?<![a-z0-9]){re.escape(hint)}(?![a-z0-9])", norm_header))
+    return hint in norm_header
+
+
+def _is_date_header(norm_header: str) -> bool:
+    if norm_header in EXACT_DATE_HINTS:
+        return True
+    return any(_hint_matches(norm_header, h) for h in DATE_HINTS)
 
 
 def _clean_number_cell(raw: Any) -> tuple[float | None, bool, bool]:
     """
-    Parse messy Persian/Arabic numeric strings.
+    Parse messy Persian/Arabic numeric strings accurately:
+    - Applies scale words: میلیارد (×1e9), میلیون (×1e6), هزار (×1e3)
+    - Handles Persian comma `،` (U+060C), Arabic thousands separator `٬`, and decimal `٫`
+    - Handles Unicode minus `−`/`–`, trailing RTL minus (`۱۵۰-`), and accounting parentheses `(15,000)`
     Returns: (float_value_or_None, had_persian_digits, explicitly_rial)
     """
     if raw is None or (isinstance(raw, float) and pd.isna(raw)):
@@ -74,36 +99,86 @@ def _clean_number_cell(raw: Any) -> tuple[float | None, bool, bool]:
         return float(raw), False, False
 
     s_orig = str(raw).strip()
-    if not s_orig or s_orig in {"-", "—", "nan", "None", "null", "ندارد"}:
+    if not s_orig or s_orig in {"-", "—", "–", "nan", "None", "null", "ندارد", "خالی"}:
         return None, False, False
 
-    had_persian = bool(re.search(r"[۰-۹٠-٩٬٫٪يك]", s_orig))
+    had_persian = bool(re.search(r"[۰-۹٠-٩٬٫،٪يك]", s_orig))
     explicit_rial = ("ریال" in s_orig) or ("ريال" in s_orig) or ("rial" in s_orig.lower())
 
     s = normalize_persian_text(s_orig)
-    # Persian thousands separator (٬) and decimal separator (٫)
-    s = s.replace("٬", "").replace(",", "").replace("٫", ".")
-    # Strip known unit words
-    s = re.sub(r"(ریال|تومان|تومن|درصد|دقیقه|ساعت|کالا|عدد|نفر|میلیون|٪|%|x|X)", "", s)
-    m = re.search(r"-?\d+(?:\.\d+)?", s)
+    # Detect negative formats before stripping symbols:
+    # 1) Accounting parentheses e.g. (15,000)
+    # 2) Leading or trailing minus (ASCII -, Unicode − U+2212, en-dash –, RTL trailing minus 150-)
+    is_negative = False
+    if re.search(r"\(\s*[\d,.٬،٫\s]+\s*\)", s):
+        is_negative = True
+    s = s.replace("−", "-").replace("–", "-").replace("—", "-")
+    if re.search(r"-\s*\d", s) or re.search(r"\d\s*-(?!\d)", s):
+        is_negative = True
+
+    # Detect Persian scale multipliers BEFORE stripping unit words
+    scale = 1.0
+    if "میلیارد" in s or re.search(r"\bbillion\b", s, re.IGNORECASE):
+        scale = 1_000_000_000.0
+    elif "میلیون" in s or re.search(r"\bmillion\b", s, re.IGNORECASE):
+        scale = 1_000_000.0
+    elif "هزار" in s or re.search(r"\bthousand\b", s, re.IGNORECASE):
+        scale = 1_000.0
+
+    # Strip thousands separators (Arabic ٬, Persian comma ، U+060C, Latin comma ,) and normalize decimal ٫
+    s = s.replace("٬", "").replace("،", "").replace(",", "").replace("٫", ".")
+    # Strip known unit & scale words
+    s = re.sub(
+        r"(ریال|تومان|تومن|درصد|دقیقه|ساعت|کالا|عدد|نفر|میلیارد|میلیون|هزار|billion|million|thousand|٪|%|x|X)",
+        " ",
+        s,
+        flags=re.IGNORECASE,
+    )
+    m = re.search(r"\d+(?:\.\d+)?", s)
     if not m:
         return None, had_persian, explicit_rial
     try:
-        return float(m.group(0)), had_persian, explicit_rial
+        val = float(m.group(0)) * scale
+        if is_negative and val > 0:
+            val = -val
+        return val, had_persian, explicit_rial
     except ValueError:
         return None, had_persian, explicit_rial
 
 
+def _sniff_csv_delimiter(sample_text: str) -> str:
+    """Detect `,`, `;`, or `\\t` delimiters (handles Persian Excel `;`-delimited CSVs)."""
+    first_lines = "\n".join(sample_text.splitlines()[:10])
+    try:
+        dialect = csv.Sniffer().sniff(first_lines, delimiters=",;\t")
+        if dialect.delimiter in {",", ";", "\t"}:
+            return dialect.delimiter
+    except Exception:
+        pass
+    header = first_lines.splitlines()[0] if first_lines.splitlines() else ""
+    if header.count(";") > header.count(","):
+        return ";"
+    if header.count("\t") > header.count(","):
+        return "\t"
+    return ","
+
+
 def _read_dataframe(filename: str, raw_bytes: bytes) -> pd.DataFrame:
     ext = Path(filename).suffix.lower()
-    if ext in {".xlsx", ".xls"}:
-        return pd.read_excel(io.BytesIO(raw_bytes), dtype=str)
+    if ext == ".xlsx":
+        verify_xlsx_zip_safety(raw_bytes)
+        return pd.read_excel(io.BytesIO(raw_bytes), dtype=str, nrows=MAX_TABLE_ROWS)
+    if ext == ".xls":
+        raise ValueError("فرمت قدیمی .xls پشتیبانی نمی‌شود؛ لطفاً فایل را با فرمت .xlsx یا .csv ذخیره کنید.")
 
-    # Try common Persian CSV encodings
+    # Try common Persian CSV encodings with delimiter sniffing
     for enc in ("utf-8-sig", "utf-8", "cp1256", "latin-1"):
         try:
             text = raw_bytes.decode(enc)
-            return pd.read_csv(io.StringIO(text), dtype=str)
+            delim = _sniff_csv_delimiter(text)
+            df = pd.read_csv(io.StringIO(text), dtype=str, sep=delim, nrows=MAX_TABLE_ROWS)
+            if len(df.columns) >= 2:
+                return df
         except Exception:
             continue
     raise ValueError("فرمت یا کدگذاری فایل CSV قابل خواندن نیست.")
@@ -116,9 +191,10 @@ def process_uploaded_business_file(
 ) -> dict[str, Any]:
     """
     Data Hygiene Gate + Smart CSV/Excel Auto-Mapper:
-    Cleans Persian/Arabic digits, detects Rial vs Toman, drops duplicates,
-    fixes missing numeric cells, flags outliers, parses Jalali/Gregorian dates,
-    and computes an honest Data Quality Score (0-100).
+    Cleans Persian/Arabic digits, applies scale multipliers (میلیون/میلیارد/هزار),
+    handles Persian comma & negatives, detects Rial vs Toman safely, deduplicates
+    AFTER normalization, fixes missing numeric cells, flags outliers, parses
+    Jalali/Gregorian dates, and computes an honest Data Quality Score (0-100).
     """
     df = _read_dataframe(filename, raw_bytes)
     if df.empty or len(df.columns) < 2:
@@ -134,50 +210,64 @@ def process_uploaded_business_file(
     missing_cells_fixed = 0
     outliers_flagged: list[dict[str, Any]] = []
 
-    # 1. Detect duplicate rows
-    dup_mask = df.duplicated(keep="first")
+    # 1. Detect duplicate rows AFTER normalizing Persian/Arabic digits, separators, and whitespace
+    norm_for_dedup = df.apply(
+        lambda col: col.map(
+            lambda v: normalize_persian_text(str(v)).replace("٬", "").replace("،", "").replace(",", "").lower()
+            if pd.notna(v)
+            else ""
+        )
+    )
+    dup_mask = norm_for_dedup.duplicated(keep="first")
     duplicate_rows_removed = int(dup_mask.sum())
     if duplicate_rows_removed > 0:
         df = df[~dup_mask].reset_index(drop=True)
         issues.append(
             {
                 "severity": "WARNING",
-                "message": f"{to_persian_digits(duplicate_rows_removed)} ردیف کاملاً تکراری شناسایی و حذف شد.",
+                "message": f"{to_persian_digits(duplicate_rows_removed)} ردیف تکراری (پس از نرمال‌سازی ارقام فارسی/انگلیسی) شناسایی و حذف شد.",
             }
         )
 
-    # 2. Auto-map columns
+    # 2. Auto-map columns (check exact/strong date headers FIRST across all columns so sales columns never steal Date!)
     date_col: str | None = None
     segment_col: str | None = None
     metric_cols: dict[str, dict[str, Any]] = {}  # orig_col -> spec
     column_mapping: dict[str, str] = {}
 
     for raw_c, norm_c in zip(raw_columns, norm_columns):
-        if date_col is None and any(h in norm_c for h in DATE_HINTS):
+        if date_col is None and _is_date_header(norm_c):
             date_col = raw_c
             column_mapping[raw_c] = "تاریخ (Date)"
+            break
+
+    for raw_c, norm_c in zip(raw_columns, norm_columns):
+        if raw_c == date_col:
             continue
-        if segment_col is None and any(h in norm_c for h in SEGMENT_HINTS):
+        if segment_col is None and any(_hint_matches(norm_c, h) for h in SEGMENT_HINTS):
             segment_col = raw_c
             column_mapping[raw_c] = "بخش / کانال تفکیک (Breakdown)"
             continue
 
+        header_is_rial = ("ریال" in norm_c) or ("rial" in norm_c)
+        header_is_toman = ("تومان" in norm_c) or ("تومن" in norm_c) or ("toman" in norm_c)
+
         matched = False
         for key, meta, hints in COLUMN_PATTERNS:
-            if any(h in norm_c for h in hints) and key not in {v["key"] for v in metric_cols.values()}:
+            if any(_hint_matches(norm_c, h) for h in hints) and key not in {v["key"] for v in metric_cols.values()}:
                 metric_cols[raw_c] = {
                     "key": key,
                     "title": meta["title"],
                     "unit": meta["unit"],
                     "direction": meta["direction"],
                     "weight": meta["weight"],
-                    "header_is_rial": ("ریال" in norm_c or "rial" in norm_c),
+                    "header_is_rial": header_is_rial,
+                    "header_is_toman": header_is_toman,
                 }
                 column_mapping[raw_c] = f"{meta['title']} ({key})"
                 matched = True
                 break
         if not matched:
-            # Check if column is mostly numeric -> map as generic KPI
             parsed_test = [_clean_number_cell(v)[0] for v in df[raw_c].head(10).tolist()]
             valid_n = sum(1 for x in parsed_test if x is not None)
             if valid_n >= max(2, len(parsed_test) // 2):
@@ -186,10 +276,11 @@ def process_uploaded_business_file(
                 metric_cols[raw_c] = {
                     "key": safe_key,
                     "title": clean_title,
-                    "unit": "تومان" if ("ریال" in norm_c or "تومان" in norm_c) else "عدد",
+                    "unit": "تومان" if (header_is_rial or header_is_toman) else "عدد",
                     "direction": "UP_IS_GOOD",
                     "weight": 1.0,
-                    "header_is_rial": ("ریال" in norm_c or "rial" in norm_c),
+                    "header_is_rial": header_is_rial,
+                    "header_is_toman": header_is_toman,
                 }
                 column_mapping[raw_c] = f"{clean_title} ({safe_key})"
 
@@ -244,11 +335,13 @@ def process_uploaded_business_file(
         if not non_null:
             continue
 
-        # Smart Rial -> Toman conversion (handles BOTH whole-column Rial AND mixed Rial/Toman cells!)
+        # Smart Rial -> Toman conversion:
+        # - If header explicitly says "تومان" and NO cell says "ریال", NEVER divide by 10!
+        # - If mixed (some cells say "ریال" and either header says "تومان" or other cells say "تومان"), convert ONLY Rial cells!
+        # - If whole header says "ریال" or all labeled cells say "ریال", convert whole column.
         is_currency = spec["unit"] == "تومان"
         cell_rial_hits = sum(1 for f in cell_rial_flags if f)
-        if is_currency and cell_rial_hits > 0 and cell_toman_hits > 0:
-            # Mixed column: convert ONLY the cells tagged as Rial!
+        if is_currency and cell_rial_hits > 0 and (cell_toman_hits > 0 or spec.get("header_is_toman")):
             vals = [
                 (v / 10.0) if (v is not None and is_r) else v
                 for v, is_r in zip(vals, cell_rial_flags)
@@ -261,12 +354,12 @@ def process_uploaded_business_file(
                     "message": f"{to_persian_digits(cell_rial_hits)} ردیف ریالی در ستون ترکیبی «{spec['title']}» به تومان یکسان‌سازی شد (÷ ۱۰).",
                 }
             )
-        else:
-            median_val = sorted(non_null)[len(non_null) // 2]
+        elif is_currency and not spec.get("header_is_toman"):
+            median_val = sorted(abs(x) for x in non_null)[len(non_null) // 2]
             convert_whole = False
-            if is_currency and (spec["header_is_rial"] or cell_rial_hits > 0):
+            if spec["header_is_rial"] or cell_rial_hits > 0:
                 convert_whole = True
-            elif is_currency and median_val >= 500_000_000 and cell_toman_hits == 0:
+            elif median_val >= 500_000_000 and cell_toman_hits == 0:
                 convert_whole = True
 
             if convert_whole:
@@ -284,7 +377,7 @@ def process_uploaded_business_file(
         fill_val = sorted(non_null)[len(non_null) // 2]
         fixed_here = 0
         filled_vals: list[float] = []
-        for idx, v in enumerate(vals):
+        for v in vals:
             if v is None:
                 fixed_here += 1
                 filled_vals.append(round(fill_val, 2))
@@ -300,13 +393,14 @@ def process_uploaded_business_file(
                 }
             )
 
-        # Flag extreme outliers (|z| > 3.2)
+        # Flag extreme outliers using leave-one-out Z-score (|z| > 3.2)
         if len(filled_vals) >= 5:
-            mean_v = sum(filled_vals) / len(filled_vals)
-            var_v = sum((x - mean_v) ** 2 for x in filled_vals) / max(1, len(filled_vals) - 1)
-            sd_v = var_v ** 0.5
-            if sd_v > 0:
-                for idx, fv in enumerate(filled_vals):
+            for idx, fv in enumerate(filled_vals):
+                others = filled_vals[:idx] + filled_vals[idx + 1 :]
+                mean_v = sum(others) / len(others)
+                var_v = sum((x - mean_v) ** 2 for x in others) / max(1, len(others) - 1)
+                sd_v = var_v ** 0.5
+                if sd_v > 0:
                     z = (fv - mean_v) / sd_v
                     if abs(z) >= 3.2:
                         outliers_flagged.append(
@@ -318,21 +412,26 @@ def process_uploaded_business_file(
                             }
                         )
 
-        # Build points grouped by date (if same date appears across segments, aggregate cleanly)
+        # Build points grouped by date (sum additive KPIs like revenue/orders across segments; average rates)
         by_date: dict[str, dict[str, Any]] = {}
         for d_iso, fv, seg in zip(parsed_dates, filled_vals, segments):
             entry = by_date.setdefault(d_iso, {"values": [], "breakdown": {}})
             entry["values"].append(fv)
             if seg:
-                entry["breakdown"][seg] = round(entry["breakdown"].get(seg, 0.0) + fv, 2)
+                if spec["key"] in ADDITIVE_KPI_KEYS:
+                    entry["breakdown"][seg] = round(entry["breakdown"].get(seg, 0.0) + fv, 2)
+                else:
+                    entry["breakdown"][seg] = round(fv, 2)
 
         points: list[dict[str, Any]] = []
+        is_additive = spec["key"] in ADDITIVE_KPI_KEYS
         for d_iso in sorted(by_date.keys()):
             e = by_date[d_iso]
-            agg_val = sum(e["values"]) if spec["key"] == "revenue" else (sum(e["values"]) / len(e["values"]))
+            agg_val = sum(e["values"]) if is_additive else (sum(e["values"]) / len(e["values"]))
             points.append({"date": d_iso, "value": round(agg_val, 2), "breakdown": e["breakdown"]})
 
-        target_est = round(sum(filled_vals[:-2] or filled_vals) / max(1, len(filled_vals[:-2] or filled_vals)), 2)
+        target_pool = [p["value"] for p in points[:-2]] or [p["value"] for p in points]
+        target_est = round(sum(target_pool) / max(1, len(target_pool)), 2)
         cleaned_metrics.append(
             {
                 "key": spec["key"],
@@ -469,13 +568,17 @@ def correlate_messages_with_metrics(
             hits = [kw for kw in rule["keywords"] if kw in norm]
             if not hits:
                 continue
-            # Pick the most anomalous matching metric in this workspace
             candidates = [metrics_by_key[k] for k in rule["metric_keys"] if k in metrics_by_key]
             if not candidates:
                 candidates = [m for m in evaluated_metrics if m["status"] in {"CRITICAL", "WARNING"}][:1]
             if not candidates:
                 continue
-            candidates.sort(key=lambda m: (0 if m["status"] == "CRITICAL" else (1 if m["status"] == "WARNING" else 2), -abs(m["z_score"])))
+            candidates.sort(
+                key=lambda m: (
+                    0 if m["status"] == "CRITICAL" else (1 if m["status"] == "WARNING" else 2),
+                    -abs(m["z_score"]),
+                )
+            )
             target = candidates[0]
             pair_id = (target["key"], raw_content[:40])
             if pair_id in seen_pairs:
@@ -485,7 +588,6 @@ def correlate_messages_with_metrics(
             chg_fa = format_percent_signed(target["change_percent"])
             insight = rule["insight_template"].format(metric=target["title"], chg=chg_fa)
 
-            # Match a real team member if possible
             assignee_name = note.get("sender", rule["role"]).split("(")[0].strip()
             assignee_role = rule["role"]
             for tm in team_members:

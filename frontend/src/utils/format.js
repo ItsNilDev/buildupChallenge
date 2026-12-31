@@ -1,8 +1,90 @@
 const PERSIAN_DIGITS = ['۰', '۱', '۲', '۳', '۴', '۵', '۶', '۷', '۸', '۹']
+const JALALI_MONTHS = [
+  '',
+  'فروردین',
+  'اردیبهشت',
+  'خرداد',
+  'تیر',
+  'مرداد',
+  'شهریور',
+  'مهر',
+  'آبان',
+  'آذر',
+  'دی',
+  'بهمن',
+  'اسفند',
+]
 
 export function toFaDigits(value) {
   if (value === null || value === undefined) return ''
   return String(value).replace(/\d/g, (d) => PERSIAN_DIGITS[Number(d)])
+}
+
+export function toLatinDigits(value) {
+  if (value === null || value === undefined) return ''
+  return String(value)
+    .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+    .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+}
+
+export function gregorianToJalali(gy, gm, gd) {
+  const gdm = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334]
+  const gy2 = gm > 2 ? gy + 1 : gy
+  let days =
+    355666 +
+    365 * gy +
+    Math.floor((gy2 + 3) / 4) -
+    Math.floor((gy2 + 99) / 100) +
+    Math.floor((gy2 + 399) / 400) +
+    gd +
+    gdm[gm - 1]
+  let jy = -1595 + 33 * Math.floor(days / 12053)
+  days %= 12053
+  jy += 4 * Math.floor(days / 1461)
+  days %= 1461
+  if (days > 365) {
+    jy += Math.floor((days - 1) / 365)
+    days = (days - 1) % 365
+  }
+  let jm
+  let jd
+  if (days < 186) {
+    jm = 1 + Math.floor(days / 31)
+    jd = 1 + (days % 31)
+  } else {
+    jm = 7 + Math.floor((days - 186) / 30)
+    jd = 1 + ((days - 186) % 30)
+  }
+  return [jy, jm, jd]
+}
+
+/**
+ * Convert ISO Gregorian date (YYYY-MM-DD) to clean Persian Jalali string ("۱۳ دی ۱۴۰۵" or "۱۳ دی").
+ */
+export function isoToJalali(isoStr, withYear = true) {
+  if (!isoStr) return '—'
+  const m = String(isoStr).trim().match(/^(\d{4})-(\d{2})-(\d{2})/)
+  if (!m) return toFaDigits(isoStr)
+  const gy = Number(m[1])
+  const gm = Number(m[2])
+  const gd = Number(m[3])
+  if (gy < 1900 || gm < 1 || gm > 12 || gd < 1 || gd > 31) return toFaDigits(isoStr)
+  const [jy, jm, jd] = gregorianToJalali(gy, gm, gd)
+  const monthName = JALALI_MONTHS[jm] || ''
+  return withYear
+    ? toFaDigits(`${jd} ${monthName} ${jy}`)
+    : toFaDigits(`${jd} ${monthName}`)
+}
+
+/**
+ * Format signed days remaining cleanly in RTL without negative BiDi flip ("۹- روز").
+ */
+export function formatDaysLeftFa(days) {
+  const n = Number(days)
+  if (Number.isNaN(n)) return '—'
+  if (n < 0) return `${toFaDigits(Math.abs(n))} روز گذشته`
+  if (n === 0) return 'امروز'
+  return `${toFaDigits(n)} روز مانده`
 }
 
 export function formatNumberFa(num, maxFraction = 0) {
@@ -59,7 +141,7 @@ export function formatPercentFa(val, showSign = false) {
   if (val === null || val === undefined || Number.isNaN(Number(val))) return '۰٪'
   const n = Number(val)
   const abs = Math.abs(n).toFixed(1).replace(/\.0$/, '')
-  const sign = n < 0 ? '-' : showSign && n > 0 ? '+' : ''
+  const sign = n < 0 ? '−' : showSign && n > 0 ? '+' : ''
   return `${sign}${toFaDigits(abs)}٪`
 }
 
@@ -70,8 +152,12 @@ export function formatSignedPercentFa(val) {
 export function formatKpiValue(value, unit) {
   if (value === null || value === undefined || Number.isNaN(Number(value))) return '—'
   if (unit === 'تومان') return formatToman(value, true)
-  if (unit === '٪' || unit === '%') return `${toFaDigits(Number(value).toFixed(1).replace(/\.0$/, ''))}٪`
-  if (unit === 'x') return `${toFaDigits(Number(value).toFixed(1))}x`
+  if (unit === '٪' || unit === '%' || unit === 'درصد') {
+    return `${toFaDigits(Number(value).toFixed(1).replace(/\.0$/, ''))}٪`
+  }
+  if (unit === 'x' || unit === 'برابر') {
+    return `${toFaDigits(Number(value).toFixed(1).replace(/\.0$/, ''))} برابر`
+  }
   return `${formatNumberFa(value, 1)} ${unit || ''}`.trim()
 }
 

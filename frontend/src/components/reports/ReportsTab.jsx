@@ -1,5 +1,7 @@
-import React, { useCallback, useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
+import { api } from '../../api'
+import { copyToClipboard, toFaDigits as fmtFaDigits } from '../../utils/format'
 import {
   AlertTriangle,
   Calendar,
@@ -60,19 +62,93 @@ function formatToman(value) {
   return `${toFaDigits(num.toLocaleString('en-US'))} تومان`
 }
 
-async function apiRequest(path, options = {}) {
-  const res = await fetch(path, options)
-  const data = await res.json().catch(() => ({}))
-  if (!res.ok) {
-    throw new Error(data.detail || `خطای سرور (${res.status})`)
+const SAFE_MD_COMPONENTS = {
+  img: () => null,
+  a: ({ node, ...props }) => <a {...props} target="_blank" rel="noopener noreferrer" />,
+}
+
+function MarkdownWithTables({ content }) {
+  const lines = String(content || '').split('\n')
+  const blocks = []
+  let i = 0
+  while (i < lines.length) {
+    const line = lines[i]
+    const next = lines[i + 1] || ''
+    if (
+      line.trim().startsWith('|') &&
+      line.trim().endsWith('|') &&
+      /^\|[\s:|-]+\|$/.test(next.trim())
+    ) {
+      const parseRow = (r) =>
+        r
+          .trim()
+          .replace(/^\|/, '')
+          .replace(/\|$/, '')
+          .split('|')
+          .map((c) => c.trim())
+      const headers = parseRow(line)
+      i += 2
+      const rows = []
+      while (i < lines.length && lines[i].trim().startsWith('|') && lines[i].trim().endsWith('|')) {
+        rows.push(parseRow(lines[i]))
+        i += 1
+      }
+      blocks.push({ type: 'table', headers, rows })
+    } else {
+      const textLines = []
+      while (
+        i < lines.length &&
+        !(
+          lines[i].trim().startsWith('|') &&
+          lines[i].trim().endsWith('|') &&
+          /^\|[\s:|-]+\|$/.test((lines[i + 1] || '').trim())
+        )
+      ) {
+        textLines.push(lines[i])
+        i += 1
+      }
+      blocks.push({ type: 'md', text: textLines.join('\n') })
+    }
   }
-  return data
+
+  return (
+    <div className="markdown-body text-sm leading-7 text-slate-800 space-y-2">
+      {blocks.map((blk, idx) =>
+        blk.type === 'table' ? (
+          <div key={idx} className="overflow-x-auto">
+            <table>
+              <thead>
+                <tr>
+                  {blk.headers.map((h, hi) => (
+                    <th key={hi}>{h}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {blk.rows.map((r, ri) => (
+                  <tr key={ri}>
+                    {r.map((cell, ci) => (
+                      <td key={ci}>{cell}</td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <ReactMarkdown key={idx} components={SAFE_MD_COMPONENTS}>
+            {blk.text}
+          </ReactMarkdown>
+        )
+      )}
+    </div>
+  )
 }
 
 function buildFallbackMarkdown(report) {
   if (!report) return ''
   const lines = [
-    `# ${report.title || 'گزارش مدیریتی مدیر‌یار'}`,
+    `# ${report.title || 'گزارش مدیریتی مدیریار'}`,
     `- **دوره:** ${report.period_label_fa || report.period_type || 'روزانه'}`,
     `- **تاریخ:** ${report.generated_jalali || '—'}`,
     `- **نمره کیفیت داده:** ${toFaDigits(report.data_quality_score ?? '—')} از ۱۰۰`,
@@ -85,7 +161,10 @@ function buildFallbackMarkdown(report) {
     for (const row of report.kpi_table) {
       const title = row.title || row.name || row.key || '—'
       const val = row.formatted_value ?? row.value ?? '—'
-      const chg = row.change_percent !== undefined ? `${row.change_percent > 0 ? '+' : ''}${row.change_percent}%` : '—'
+      const chg =
+        row.change_percent !== undefined
+          ? `${row.change_percent > 0 ? '+' : row.change_percent < 0 ? '−' : ''}${fmtFaDigits(Math.abs(row.change_percent))}٪`
+          : '—'
       const st = STATUS_BADGE[row.status]?.label || row.status || '—'
       lines.push(`| ${title} | ${val} | ${chg} | ${st} |`)
     }
@@ -132,13 +211,16 @@ export default function ReportsTab({ workspace, workspaceId, workspaceName, onNo
   const [generating, setGenerating] = useState(false)
   const [copiedKey, setCopiedKey] = useState('')
   const [error, setError] = useState('')
+  const listSeqRef = useRef(0)
+  const detailSeqRef = useRef(0)
 
   const fetchReports = useCallback(async () => {
+    const seq = ++listSeqRef.current
     setLoadingList(true)
     setError('')
     try {
-      const qs = workspaceId ? `?workspace_id=${encodeURIComponent(workspaceId)}` : ''
-      const res = await apiRequest(`/api/reports${qs}`)
+      const res = await api.getReports(workspaceId)
+      if (seq !== listSeqRef.current) return
       const items = Array.isArray(res) ? res : res.reports || []
       setReports(items)
       if (items.length > 0) {
@@ -150,9 +232,9 @@ export default function ReportsTab({ workspace, workspaceId, workspaceName, onNo
         setActiveReport(null)
       }
     } catch (err) {
-      setError(err.message)
+      if (seq === listSeqRef.current) setError(err.message)
     } finally {
-      setLoadingList(false)
+      if (seq === listSeqRef.current) setLoadingList(false)
     }
   }, [workspaceId])
 
@@ -167,11 +249,7 @@ export default function ReportsTab({ workspace, workspaceId, workspaceName, onNo
     try {
       const payload = { period_type: periodType }
       if (workspaceId) payload.workspace_id = workspaceId
-      const created = await apiRequest('/api/reports', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      })
+      const created = await api.createReport(payload)
       const reportObj = created.report || created
       setActiveReport(reportObj)
       setReports((prev) => [reportObj, ...prev.filter((r) => r.id !== reportObj.id)])
@@ -186,20 +264,23 @@ export default function ReportsTab({ workspace, workspaceId, workspaceName, onNo
   async function handleSelectReport(report) {
     setActiveReport(report)
     if (!report?.id) return
+    const seq = ++detailSeqRef.current
     try {
-      const full = await apiRequest(`/api/reports/${report.id}`)
-      setActiveReport(full.report || full)
+      const full = await api.getReportById(report.id, workspaceId)
+      if (seq === detailSeqRef.current) {
+        setActiveReport(full.report || full)
+      }
     } catch {
       // Keep list preview if detail fetch fails
     }
   }
 
   async function handleCopy(key, text) {
-    try {
-      await navigator.clipboard.writeText(text)
+    const ok = await copyToClipboard(text)
+    if (ok) {
       setCopiedKey(key)
       setTimeout(() => setCopiedKey(''), 2000)
-    } catch {
+    } else {
       setError('کپی در کلیپ‌بورد توسط مرورگر مسدود شد.')
     }
   }
@@ -216,43 +297,6 @@ export default function ReportsTab({ workspace, workspaceId, workspaceName, onNo
 
   return (
     <div className="space-y-5" dir="rtl">
-      <style>{`
-        @media print {
-          @page {
-            size: A4 portrait;
-            margin: 12mm;
-          }
-          body {
-            background: #ffffff !important;
-            color: #0f172a !important;
-            -webkit-print-color-adjust: exact;
-            print-color-adjust: exact;
-          }
-          body * {
-            visibility: hidden !important;
-          }
-          .modiryar-report-print-area,
-          .modiryar-report-print-area * {
-            visibility: visible !important;
-          }
-          .modiryar-report-print-area {
-            position: fixed !important;
-            inset: 0 !important;
-            width: 100% !important;
-            margin: 0 !important;
-            padding: 8mm !important;
-            background: #ffffff !important;
-            color: #0f172a !important;
-            border: none !important;
-            box-shadow: none !important;
-            border-radius: 0 !important;
-          }
-          .modiryar-no-print {
-            display: none !important;
-          }
-        }
-      `}</style>
-
       {/* Header & Generator Controls */}
       <section className="modiryar-no-print rounded-2xl bg-white border border-slate-200/80 shadow-xs p-5 lg:p-6 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-4">
@@ -465,9 +509,7 @@ export default function ReportsTab({ workspace, workspaceId, workspaceName, onNo
 
               {viewMode === 'markdown' ? (
                 <div className="rounded-2xl bg-white border border-slate-200/80 shadow-xs p-6 space-y-4">
-                  <div className="markdown-body text-sm leading-7 text-slate-800">
-                    <ReactMarkdown>{markdownText}</ReactMarkdown>
-                  </div>
+                  <MarkdownWithTables content={markdownText} />
                   <details className="rounded-xl bg-slate-50 border border-slate-200 p-3">
                     <summary className="text-xs text-slate-700 cursor-pointer font-bold">
                       مشاهده کد خام Markdown
@@ -485,7 +527,7 @@ export default function ReportsTab({ workspace, workspaceId, workspaceName, onNo
                     <div className="space-y-2">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
-                          مدیر‌یار · <bdi dir="ltr">ModirYar AI</bdi>
+                          مدیریار · <bdi dir="ltr">ModirYar AI</bdi>
                         </span>
                         <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
                           {activeReport.period_label_fa || PERIOD_OPTIONS.find((p) => p.id === activeReport.period_type)?.label || 'گزارش مدیریتی'}

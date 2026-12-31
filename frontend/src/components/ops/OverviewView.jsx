@@ -28,6 +28,7 @@ import {
   formatToman,
   toFaDigits,
 } from '../../utils/format'
+import { useModalBehavior } from '../../utils/useModalBehavior'
 
 const ROLE_LABELS = {
   ceo: 'مدیرعامل',
@@ -39,7 +40,7 @@ const ROLE_LABELS = {
 function barColor(score) {
   const s = Number(score || 0)
   if (s >= 75) return 'bg-emerald-600'
-  if (s >= 50) return 'bg-slate-700'
+  if (s >= 55) return 'bg-amber-600'
   return 'bg-red-600'
 }
 
@@ -65,6 +66,7 @@ export default function OverviewView({
 }) {
   const [showMoreKpis, setShowMoreKpis] = useState(false)
   const [activeDrawer, setActiveDrawer] = useState(null) // 'brief' | 'departments' | 'priorities' | 'events' | null
+  useModalBehavior(Boolean(activeDrawer), () => setActiveDrawer(null))
 
   if (!opsData) {
     return (
@@ -187,9 +189,9 @@ export default function OverviewView({
       value: `${toFaDigits(Math.round(Number(health.overall || 0)))} از ۱۰۰`,
       unit: '',
       meta: 'میانگین ۵ بخش',
-      delta: Number(health.overall || 0) >= 70 ? 'پایدار' : 'نیازمند توجه',
+      delta: Number(health.overall || 0) >= 75 ? 'پایدار' : Number(health.overall || 0) >= 55 ? 'نیازمند توجه' : 'بحرانی',
       deltaDir: 'rtl',
-      deltaTone: Number(health.overall || 0) >= 70 ? 'text-emerald-700' : 'text-amber-700',
+      deltaTone: Number(health.overall || 0) >= 75 ? 'text-emerald-700' : Number(health.overall || 0) >= 55 ? 'text-amber-700' : 'text-red-600',
       prompt: 'کدام یک از ۵ بخش کسب‌وکار بیشترین نیاز به مداخله فوری دارد؟',
     },
   ]
@@ -354,6 +356,7 @@ export default function OverviewView({
                 <YAxis
                   stroke="#64748b"
                   fontSize={11}
+                  width={68}
                   tickLine={false}
                   axisLine={false}
                   tickFormatter={(v) => formatShortToman(v)}
@@ -467,7 +470,12 @@ export default function OverviewView({
 
       {/* On-Demand Slide-Over Drawer (opens ONLY when manager clicks a feature button) */}
       {activeDrawer && (
-        <div className="no-print fixed inset-0 z-50 flex justify-end">
+        <div
+          className="no-print fixed inset-0 z-50 flex justify-end"
+          role="dialog"
+          aria-modal="true"
+          aria-label="جزئیات داشبورد مدیریتی"
+        >
           <div
             className="fixed inset-0 bg-slate-950/35 backdrop-blur-[1px]"
             onClick={() => setActiveDrawer(null)}

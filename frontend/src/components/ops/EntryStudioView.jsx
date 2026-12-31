@@ -13,7 +13,7 @@ import {
   Upload,
   Zap,
 } from 'lucide-react'
-import { formatShortToman, formatToman, toFaDigits } from '../../utils/format'
+import { formatShortToman, formatToman, toFaDigits, toLatinDigits } from '../../utils/format'
 
 const ENTRY_TABS = [
   { id: 'cargo', label: 'ثبت بار و مرسوله', icon: Truck },
@@ -147,7 +147,7 @@ export default function EntryStudioView({
   const previewRisks = useMemo(() => {
     const risks = []
     if (tab === 'cargo') {
-      const postalDigits = String(cargo.postal_code || '').replace(/\D/g, '')
+      const postalDigits = toLatinDigits(cargo.postal_code || '').replace(/\D/g, '')
       if (effectiveCarrier.includes('پست') && postalDigits.length < 10) {
         risks.push({ level: 'warn', text: 'کدپستی ۱۰ رقمی برای پست پیشتاز وارد نشده است' })
       }
@@ -199,8 +199,8 @@ export default function EntryStudioView({
         product_name: cargo.product_name,
         value_toman: Number(cargo.value_toman || 0),
         status: cargo.status,
-        eta_days: Number(cargo.eta_days || 2),
-        elapsed_days: Number(cargo.elapsed_days || 1),
+        eta_days: Number(cargo.eta_days === '' ? 2 : cargo.eta_days),
+        elapsed_days: Number(cargo.elapsed_days === '' ? 0 : cargo.elapsed_days),
         issue_note: cargo.issue_note,
         weight_kg: Number(cargo.weight_kg || 1.5),
         package_count: Number(cargo.package_count || 1),
@@ -491,7 +491,7 @@ export default function EntryStudioView({
                     <span className="text-[12px] text-slate-600 font-medium">وزن (کیلو)</span>
                     <input
                       type="number"
-                      step="0.5"
+                      step="any"
                       min="0.1"
                       dir="ltr"
                       value={cargo.weight_kg}
@@ -514,7 +514,7 @@ export default function EntryStudioView({
                     <span className="text-[12px] text-slate-600 font-medium">ارزش (تومان)</span>
                     <input
                       type="number"
-                      step="100000"
+                      step="any"
                       min="0"
                       dir="ltr"
                       value={cargo.value_toman}
@@ -529,7 +529,7 @@ export default function EntryStudioView({
                     <span className="text-[12px] text-slate-600 font-medium">کرایه (تومان)</span>
                     <input
                       type="number"
-                      step="10000"
+                      step="any"
                       min="0"
                       dir="ltr"
                       value={cargo.shipping_cost}
@@ -665,7 +665,7 @@ export default function EntryStudioView({
                     <input
                       type="number"
                       min="1000"
-                      step="10000"
+                      step="any"
                       dir="ltr"
                       value={invoice.unit_price}
                       onChange={(e) => setInvoice({ ...invoice, unit_price: e.target.value })}
@@ -912,8 +912,17 @@ export default function EntryStudioView({
                 </h2>
                 <button
                   type="button"
-                  onClick={onResetDemo}
-                  className="h-8 px-3 rounded-lg bg-white hover:bg-red-50 text-red-600 border border-red-200 text-[12px] font-medium inline-flex items-center gap-1.5 cursor-pointer"
+                  disabled={submitting}
+                  onClick={async () => {
+                    if (!window.confirm('آیا از بازنشانی کل داده‌های عملیاتی دمو به حالت اولیه مطمئن هستید؟')) return
+                    setSubmitting(true)
+                    try {
+                      await onResetDemo()
+                    } finally {
+                      setSubmitting(false)
+                    }
+                  }}
+                  className="h-8 px-3 rounded-lg bg-white hover:bg-red-50 disabled:opacity-50 text-red-600 border border-red-200 text-[12px] font-medium inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                   بازنشانی دمو
@@ -1001,22 +1010,26 @@ export default function EntryStudioView({
         {/* Sticky Live Preview & Risk Assessment Column */}
         <article className="lg:col-span-5 rounded-2xl bg-white border border-slate-200/80 p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] lg:sticky lg:top-20 space-y-4">
           <div className="flex items-center justify-between gap-2">
-            <h3 className="text-[15px] font-semibold text-slate-900">پیش‌نمایش زنده و ارزیابی ریسک</h3>
-            <span
-              className={`text-[11.5px] font-medium px-2.5 py-0.5 rounded-md border ${
-                previewRisks.some((r) => r.level === 'crit')
-                  ? 'bg-red-50 text-red-700 border-red-200'
+            <h3 className="text-[15px] font-semibold text-slate-900">
+              {tab === 'tools' ? 'وضعیت و رخدادهای زنده' : 'پیش‌نمایش زنده و ارزیابی ریسک'}
+            </h3>
+            {tab !== 'tools' && (
+              <span
+                className={`text-[11.5px] font-medium px-2.5 py-0.5 rounded-md border ${
+                  previewRisks.some((r) => r.level === 'crit')
+                    ? 'bg-red-50 text-red-700 border-red-200'
+                    : previewRisks.length > 0
+                    ? 'bg-amber-50 text-amber-800 border-amber-200'
+                    : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                }`}
+              >
+                {previewRisks.some((r) => r.level === 'crit')
+                  ? 'دارای ریسک بحرانی'
                   : previewRisks.length > 0
-                  ? 'bg-amber-50 text-amber-800 border-amber-200'
-                  : 'bg-emerald-50 text-emerald-700 border-emerald-200'
-              }`}
-            >
-              {previewRisks.some((r) => r.level === 'crit')
-                ? 'دارای ریسک بحرانی'
-                : previewRisks.length > 0
-                ? 'نیازمند توجه'
-                : 'آماده ثبت'}
-            </span>
+                  ? 'نیازمند توجه'
+                  : 'آماده ثبت'}
+              </span>
+            )}
           </div>
 
           {/* Summary Grid */}
@@ -1097,7 +1110,7 @@ export default function EntryStudioView({
           </div>
 
           {/* Live Risks List */}
-          {previewRisks.length > 0 ? (
+          {tab !== 'tools' && (previewRisks.length > 0 ? (
             <div className="space-y-2">
               {previewRisks.map((r, idx) => (
                 <div
@@ -1118,7 +1131,7 @@ export default function EntryStudioView({
               <CheckCircle2 className="w-4 h-4 shrink-0" strokeWidth={1.7} />
               <span>پیش از ثبت هیچ خطای ساختاری یا ریسک فوری مشاهده نشد</span>
             </div>
-          )}
+          ))}
 
           {/* Compact Event Log */}
           <div className="pt-3 border-t border-slate-100 space-y-2">

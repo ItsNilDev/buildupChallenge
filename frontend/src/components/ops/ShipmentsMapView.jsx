@@ -14,8 +14,10 @@ import {
 import {
   formatPercentFa,
   formatShortToman,
+  isoToJalali,
   toFaDigits,
 } from '../../utils/format'
+import { useModalBehavior } from '../../utils/useModalBehavior'
 
 const STATUS_BADGE = {
   delivered: 'bg-emerald-50 text-emerald-700 border-emerald-200',
@@ -62,6 +64,8 @@ export default function ShipmentsMapView({
   const [hoverInfo, setHoverInfo] = useState(null)
   const [editing, setEditing] = useState(null)
   const [savingEdit, setSavingEdit] = useState(false)
+  const [deliveringId, setDeliveringId] = useState(null)
+  useModalBehavior(Boolean(editing), () => setEditing(null))
 
   // Map-only Zoom & Pan state (isolated from browser page zoom/scroll)
   const [zoom, setZoom] = useState(1)
@@ -164,11 +168,12 @@ export default function ShipmentsMapView({
     [baseBox, clampPan]
   )
 
-  // Non-passive wheel listener: blocks browser page zoom (Ctrl+Wheel) & page scroll while over map
+  // Non-passive wheel listener: ONLY zooms on Ctrl/Cmd+Wheel so normal vertical page scroll is NEVER hijacked!
   useEffect(() => {
     const el = mapHostRef.current
     if (!el) return
     const handleWheel = (e) => {
+      if (!e.ctrlKey && !e.metaKey) return
       e.preventDefault()
       e.stopPropagation()
       const rect = el.getBoundingClientRect()
@@ -300,12 +305,14 @@ export default function ShipmentsMapView({
 
   return (
     <div className="space-y-6">
-      {/* 5 Pure-Number Shipment Stat Cards */}
+      {/* 5 Pure-Number Shipment Stat Cards (last card spans 2 cols on xs mobile so grid is balanced) */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
         {statCards.map((c, idx) => (
           <div
             key={idx}
-            className="rounded-xl bg-white border border-slate-200/80 p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] space-y-2"
+            className={`rounded-xl bg-white border border-slate-200/80 p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] space-y-2 ${
+              idx === statCards.length - 1 ? 'col-span-2 sm:col-span-1' : ''
+            }`}
           >
             <div className="text-[12px] text-slate-500">{c.label}</div>
             <div className="text-[22px] font-semibold text-slate-900 tabular-nums leading-none">
@@ -371,14 +378,14 @@ export default function ShipmentsMapView({
             </span>
           </div>
 
-          {/* SVG Map Host — Isolated Zoom & Pan Container */}
+          {/* SVG Map Host — Isolated Zoom & Pan Container (allows normal vertical scroll on mobile when zoom === 1) */}
           <div
             ref={mapHostRef}
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
             onPointerLeave={handlePointerUp}
-            style={{ touchAction: 'none' }}
+            style={{ touchAction: zoom > 1 ? 'none' : 'pan-y' }}
             className={`relative rounded-xl bg-slate-50/70 border border-slate-200/70 p-2 overflow-hidden select-none ${
               zoom > 1 ? (isDragging ? 'cursor-grabbing' : 'cursor-grab') : ''
             }`}
@@ -388,8 +395,8 @@ export default function ShipmentsMapView({
                 ref={svgRef}
                 className="iran-map-svg"
                 viewBox={currentViewBox}
-                role="img"
-                aria-label="نقشه ۳۱ استان ایران"
+                role="group"
+                aria-label="نقشه تعاملی ۳۱ استان ایران"
               >
                 {(mapGeo.water_labels || []).map((w, i) => (
                   <text
@@ -414,7 +421,16 @@ export default function ShipmentsMapView({
                         key={gp.name_fa}
                         className={`iran-province-path ${statusCls}${selCls}`}
                         d={gp.d}
+                        tabIndex={stat ? 0 : -1}
+                        role={stat ? 'button' : undefined}
+                        aria-label={stat ? `استان ${gp.name_fa} (${toFaDigits(stat.total)} مرسوله)` : `استان ${gp.name_fa}`}
                         onClick={() => stat && toggleProvince(gp.name_fa)}
+                        onKeyDown={(e) => {
+                          if (stat && (e.key === 'Enter' || e.key === ' ')) {
+                            e.preventDefault()
+                            toggleProvince(gp.name_fa)
+                          }
+                        }}
                         onMouseEnter={() =>
                           setHoverInfo(
                             stat
@@ -580,8 +596,8 @@ export default function ShipmentsMapView({
             </div>
 
             {zoom === 1 && (
-              <div className="absolute bottom-3 start-3 pointer-events-none text-[11px] text-slate-500 bg-white/85 border border-slate-200/80 rounded-lg px-2 py-1">
-                اسکرول روی نقشه برای زوم · درگ برای جابه‌جایی
+              <div className="hidden sm:block absolute bottom-3 start-3 pointer-events-none text-[11px] text-slate-500 bg-white/90 border border-slate-200/80 rounded-lg px-2 py-1">
+                <bdi dir="ltr">Ctrl</bdi> + اسکرول یا دکمه‌های بزرگنمایی برای زوم
               </div>
             )}
 
@@ -800,11 +816,11 @@ export default function ShipmentsMapView({
             <tbody className="divide-y divide-slate-100">
               {filteredItems.map((s) => (
                 <tr key={s.shipment_id} className="hover:bg-slate-50/80 transition-colors">
-                  <td className="py-3 px-3 align-top">
+                  <td className="py-3 px-3 align-top whitespace-nowrap">
                     <bdi dir="ltr" className="font-mono font-medium text-slate-900 block text-end">
                       {s.tracking_code || s.shipment_id}
                     </bdi>
-                    <span className="text-[11.5px] text-slate-500 tabular-nums">{toFaDigits(s.date)}</span>
+                    <span className="text-[11.5px] text-slate-500 tabular-nums">{isoToJalali(s.date, true)}</span>
                   </td>
                   <td className="py-3 px-3 align-top">
                     <div className="font-medium text-slate-900">{s.province}</div>
@@ -838,11 +854,20 @@ export default function ShipmentsMapView({
                       {s.status !== 'delivered' && (
                         <button
                           type="button"
-                          onClick={() => onDeliverShipment(s.shipment_id)}
-                          className="h-7 px-2.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-[11.5px] font-medium inline-flex items-center gap-1 cursor-pointer"
+                          disabled={deliveringId === s.shipment_id}
+                          onClick={async () => {
+                            if (!window.confirm(`تحویل مرسوله ${s.tracking_code || s.shipment_id} به «${s.customer_name}» ثبت شود؟`)) return
+                            setDeliveringId(s.shipment_id)
+                            try {
+                              await onDeliverShipment(s.shipment_id)
+                            } finally {
+                              setDeliveringId(null)
+                            }
+                          }}
+                          className="h-7 px-2.5 rounded-md bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-[11.5px] font-medium inline-flex items-center gap-1 cursor-pointer"
                         >
                           <Check className="w-3.5 h-3.5" />
-                          تحویل
+                          {deliveringId === s.shipment_id ? '...' : 'تحویل'}
                         </button>
                       )}
                       <button
@@ -871,7 +896,12 @@ export default function ShipmentsMapView({
 
       {/* Full 17-Field Cargo Edit Modal */}
       {editing && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="ویرایش جزئیات مرسوله"
+        >
           <div className="fixed inset-0 bg-slate-950/50 backdrop-blur-[2px]" onClick={() => setEditing(null)} />
           <form
             onSubmit={handleSaveEdit}
@@ -888,6 +918,7 @@ export default function ShipmentsMapView({
               </div>
               <button
                 type="button"
+                aria-label="بستن پنجره ویرایش"
                 onClick={() => setEditing(null)}
                 className="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center cursor-pointer"
               >
@@ -962,7 +993,7 @@ export default function ShipmentsMapView({
                   <span className="text-[12px] text-slate-600 font-medium">وزن (کیلو)</span>
                   <input
                     type="number"
-                    step="0.5"
+                    step="any"
                     min="0.1"
                     dir="ltr"
                     value={editing.weight_kg ?? 1.5}

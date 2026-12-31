@@ -1,8 +1,10 @@
 import React, { useState } from 'react'
 import { Check, CreditCard, FileWarning, Plus, SlidersHorizontal } from 'lucide-react'
 import {
+  formatDaysLeftFa,
   formatShortToman,
   formatToman,
+  isoToJalali,
   toFaDigits,
 } from '../../utils/format'
 import SimulatorPage from '../simulator/SimulatorPage'
@@ -16,8 +18,9 @@ export default function FinanceChecksView({
   onRunSimulator,
   onCreateAction,
 }) {
-  // Progressive disclosure: show ONE focused financial view at a time (Checks | Overdue | Simulator)
   const [subTab, setSubTab] = useState('checks') // 'checks' | 'overdue' | 'simulator'
+  const [busyId, setBusyId] = useState(null)
+
   const kpis = opsData?.kpis || {}
   const checks = opsData?.records?.checks || []
   const overdueInvoices = opsData?.records?.overdue_invoices || []
@@ -28,11 +31,63 @@ export default function FinanceChecksView({
   const overdue = Number(kpis.overdue_receivables || 0)
 
   const cards = [
-    { label: 'مانده بانک', value: formatShortToman(bank), unit: 'تومان', badge: 'نقدینگی فعلی', tone: 'text-slate-600' },
-    { label: 'چک‌های ۷ روز آینده', value: formatShortToman(checks7d), unit: 'تومان', badge: 'تعهد نزدیک', tone: 'text-amber-700' },
-    { label: gap < 0 ? 'کسری نقدینگی پیش‌رو' : 'مازاد نقدینگی پیش‌رو', value: formatShortToman(Math.abs(gap)), unit: 'تومان', badge: gap < 0 ? 'نیاز به تأمین' : 'پایدار', tone: gap < 0 ? 'text-red-600' : 'text-emerald-700' },
-    { label: 'مطالبات معوق', value: formatShortToman(overdue), unit: 'تومان', badge: `${toFaDigits(overdueInvoices.length)} فاکتور`, tone: overdue > 0 ? 'text-red-600' : 'text-emerald-700' },
+    {
+      label: 'مانده بانک',
+      value: formatShortToman(bank),
+      unit: 'تومان',
+      badge: bank < 0 ? 'کسری / برداشت اضافه' : 'نقدینگی فعلی',
+      tone: bank < 0 ? 'text-red-600' : 'text-slate-600',
+    },
+    {
+      label: 'چک‌های ۷ روز آینده و معوق',
+      value: formatShortToman(checks7d),
+      unit: 'تومان',
+      badge: 'تعهد نزدیک',
+      tone: 'text-amber-700',
+    },
+    {
+      label: gap < 0 ? 'کسری نقدینگی پیش‌رو' : 'مازاد نقدینگی پیش‌رو',
+      value: formatShortToman(Math.abs(gap)),
+      unit: 'تومان',
+      badge: gap < 0 ? 'نیاز به تأمین' : 'پایدار',
+      tone: gap < 0 ? 'text-red-600' : 'text-emerald-700',
+    },
+    {
+      label: 'مطالبات معوق',
+      value: formatShortToman(overdue),
+      unit: 'تومان',
+      badge: `${toFaDigits(overdueInvoices.length)} فاکتور`,
+      tone: overdue > 0 ? 'text-red-600' : 'text-emerald-700',
+    },
   ]
+
+  async function handleConfirmSettle(ch) {
+    if (busyId) return
+    const ok = window.confirm(
+      `آیا از تسویه ${ch.type_label || 'چک'} «${ch.counterparty}» به مبلغ ${formatToman(ch.amount)} اطمینان دارید؟`
+    )
+    if (!ok) return
+    setBusyId(`chk-${ch.id}`)
+    try {
+      await onSettleCheck(ch.id)
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  async function handleConfirmPay(inv) {
+    if (busyId) return
+    const ok = window.confirm(
+      `آیا پرداخت فاکتور ${inv.invoice_id} («${inv.customer_name}») به مبلغ ${formatToman(inv.amount)} ثبت شود؟`
+    )
+    if (!ok) return
+    setBusyId(`inv-${inv.invoice_id}`)
+    try {
+      await onPayInvoice(inv.invoice_id)
+    } finally {
+      setBusyId(null)
+    }
+  }
 
   return (
     <div className="space-y-6">
@@ -115,26 +170,27 @@ export default function FinanceChecksView({
             <table className="w-full text-[13px] text-start border-collapse">
               <thead>
                 <tr className="border-b border-slate-200 text-slate-500 text-[12px]">
-                  <th className="py-2.5 px-3 font-medium">شناسه</th>
-                  <th className="py-2.5 px-3 font-medium">نوع</th>
+                  <th className="py-2.5 px-3 font-medium whitespace-nowrap">شناسه</th>
+                  <th className="py-2.5 px-3 font-medium whitespace-nowrap">نوع</th>
                   <th className="py-2.5 px-3 font-medium">طرف حساب</th>
-                  <th className="py-2.5 px-3 font-medium">مبلغ</th>
-                  <th className="py-2.5 px-3 font-medium">سررسید</th>
-                  <th className="py-2.5 px-3 font-medium">مانده روز</th>
-                  <th className="py-2.5 px-3 font-medium">وضعیت</th>
-                  <th className="py-2.5 px-3 font-medium text-end">عملیات</th>
+                  <th className="py-2.5 px-3 font-medium whitespace-nowrap">مبلغ</th>
+                  <th className="py-2.5 px-3 font-medium whitespace-nowrap">سررسید</th>
+                  <th className="py-2.5 px-3 font-medium whitespace-nowrap">مهلت سررسید</th>
+                  <th className="py-2.5 px-3 font-medium whitespace-nowrap">وضعیت</th>
+                  <th className="py-2.5 px-3 font-medium text-end whitespace-nowrap">عملیات</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {checks.map((ch) => {
                   const isPaid = ch.status === 'cleared' || ch.status === 'paid' || ch.status === 'settled'
                   const isBank = ch.type === 'bank_balance'
+                  const isRowBusy = busyId === `chk-${ch.id}`
                   return (
                     <tr key={ch.id} className="hover:bg-slate-50/70">
-                      <td className="py-3 px-3 font-mono text-[12px] text-slate-500">
+                      <td className="py-3 px-3 font-mono text-[12px] text-slate-500 whitespace-nowrap">
                         <bdi dir="ltr">{ch.id}</bdi>
                       </td>
-                      <td className="py-3 px-3">
+                      <td className="py-3 px-3 whitespace-nowrap">
                         <span
                           className={`text-[12px] font-medium ${
                             ch.type === 'payable_check'
@@ -148,20 +204,22 @@ export default function FinanceChecksView({
                         </span>
                       </td>
                       <td className="py-3 px-3 font-medium text-slate-900">{ch.counterparty}</td>
-                      <td className="py-3 px-3 font-semibold text-slate-900 tabular-nums">
+                      <td className="py-3 px-3 font-semibold text-slate-900 tabular-nums whitespace-nowrap">
                         {formatToman(ch.amount)}
                       </td>
-                      <td className="py-3 px-3 text-slate-600 tabular-nums">{toFaDigits(ch.due_date)}</td>
-                      <td className="py-3 px-3 tabular-nums">
+                      <td className="py-3 px-3 text-slate-600 tabular-nums whitespace-nowrap">
+                        {isoToJalali(ch.due_date, true)}
+                      </td>
+                      <td className="py-3 px-3 tabular-nums whitespace-nowrap">
                         {isBank ? (
                           '—'
                         ) : (
                           <span className={ch.days_left <= 3 && !isPaid ? 'text-red-600 font-semibold' : 'text-slate-600'}>
-                            {toFaDigits(ch.days_left)} روز
+                            {formatDaysLeftFa(ch.days_left)}
                           </span>
                         )}
                       </td>
-                      <td className="py-3 px-3">
+                      <td className="py-3 px-3 whitespace-nowrap">
                         <span className="inline-flex items-center gap-1.5 text-[12px] text-slate-600">
                           <span
                             className={`w-1.5 h-1.5 rounded-full ${
@@ -171,15 +229,16 @@ export default function FinanceChecksView({
                           {isBank ? 'فعال' : isPaid ? 'پاس شده' : 'در انتظار'}
                         </span>
                       </td>
-                      <td className="py-3 px-3 text-end">
+                      <td className="py-3 px-3 text-end whitespace-nowrap">
                         {!isBank && !isPaid && (
                           <button
                             type="button"
-                            onClick={() => onSettleCheck(ch.id)}
-                            className="h-7 px-2.5 rounded-md bg-slate-900 hover:bg-slate-800 text-white text-[11.5px] font-medium inline-flex items-center gap-1 cursor-pointer"
+                            disabled={isRowBusy}
+                            onClick={() => handleConfirmSettle(ch)}
+                            className="h-7 px-2.5 rounded-md bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-[11.5px] font-medium inline-flex items-center gap-1 cursor-pointer"
                           >
                             <Check className="w-3.5 h-3.5" />
-                            تسویه چک
+                            {isRowBusy ? 'در حال ثبت...' : 'تسویه چک'}
                           </button>
                         )}
                       </td>
@@ -199,44 +258,50 @@ export default function FinanceChecksView({
             <table className="w-full text-[13px] text-start border-collapse">
               <thead>
                 <tr className="border-b border-slate-200 text-slate-500 text-[12px]">
-                  <th className="py-2.5 px-3 font-medium">فاکتور</th>
+                  <th className="py-2.5 px-3 font-medium whitespace-nowrap">فاکتور</th>
                   <th className="py-2.5 px-3 font-medium">مشتری</th>
                   <th className="py-2.5 px-3 font-medium">کالا</th>
-                  <th className="py-2.5 px-3 font-medium">مبلغ</th>
-                  <th className="py-2.5 px-3 font-medium">سررسید</th>
-                  <th className="py-2.5 px-3 font-medium">تأخیر</th>
-                  <th className="py-2.5 px-3 font-medium text-end">عملیات</th>
+                  <th className="py-2.5 px-3 font-medium whitespace-nowrap">مبلغ</th>
+                  <th className="py-2.5 px-3 font-medium whitespace-nowrap">سررسید</th>
+                  <th className="py-2.5 px-3 font-medium whitespace-nowrap">تأخیر</th>
+                  <th className="py-2.5 px-3 font-medium text-end whitespace-nowrap">عملیات</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {overdueInvoices.map((inv) => (
-                  <tr key={inv.invoice_id} className="hover:bg-slate-50/70">
-                    <td className="py-3 px-3 font-mono text-[12px] text-slate-500">
-                      <bdi dir="ltr">{inv.invoice_id}</bdi>
-                    </td>
-                    <td className="py-3 px-3 font-medium text-slate-900">{inv.customer_name}</td>
-                    <td className="py-3 px-3 text-slate-600">{inv.product_name}</td>
-                    <td className="py-3 px-3 font-semibold text-slate-900 tabular-nums">
-                      {formatToman(inv.amount)}
-                    </td>
-                    <td className="py-3 px-3 text-slate-600 tabular-nums">{toFaDigits(inv.due_date)}</td>
-                    <td className="py-3 px-3 text-[12px] font-medium text-red-600 tabular-nums">
-                      {toFaDigits(inv.days_overdue)} روز تأخیر
-                    </td>
-                    <td className="py-3 px-3 text-end">
-                      <button
-                        type="button"
-                        onClick={() => onPayInvoice(inv.invoice_id)}
-                        className="h-7 px-2.5 rounded-md bg-slate-900 hover:bg-slate-800 text-white text-[11.5px] font-medium cursor-pointer"
-                      >
-                        ثبت پرداخت
-                      </button>
-                    </td>
-                  </tr>
-                ))}
+                {overdueInvoices.map((inv) => {
+                  const isRowBusy = busyId === `inv-${inv.invoice_id}`
+                  return (
+                    <tr key={inv.invoice_id} className="hover:bg-slate-50/70">
+                      <td className="py-3 px-3 font-mono text-[12px] text-slate-500 whitespace-nowrap">
+                        <bdi dir="ltr">{inv.invoice_id}</bdi>
+                      </td>
+                      <td className="py-3 px-3 font-medium text-slate-900">{inv.customer_name}</td>
+                      <td className="py-3 px-3 text-slate-600">{inv.product_name}</td>
+                      <td className="py-3 px-3 font-semibold text-slate-900 tabular-nums whitespace-nowrap">
+                        {formatToman(inv.amount)}
+                      </td>
+                      <td className="py-3 px-3 text-slate-600 tabular-nums whitespace-nowrap">
+                        {isoToJalali(inv.due_date, true)}
+                      </td>
+                      <td className="py-3 px-3 text-[12px] font-medium text-red-600 tabular-nums whitespace-nowrap">
+                        {toFaDigits(inv.days_overdue)} روز تأخیر
+                      </td>
+                      <td className="py-3 px-3 text-end whitespace-nowrap">
+                        <button
+                          type="button"
+                          disabled={isRowBusy}
+                          onClick={() => handleConfirmPay(inv)}
+                          className="h-7 px-2.5 rounded-md bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-[11.5px] font-medium cursor-pointer"
+                        >
+                          {isRowBusy ? 'در حال ثبت...' : 'ثبت پرداخت'}
+                        </button>
+                      </td>
+                    </tr>
+                  )
+                })}
                 {overdueInvoices.length === 0 && (
                   <tr>
-                    <td colSpan={7} className="py-8 text-center text-slate-400">
+                    <td colSpan={7} className="py-8 text-center text-slate-500">
                       فاکتور سررسیدگذشته‌ای وجود ندارد
                     </td>
                   </tr>
@@ -250,6 +315,8 @@ export default function FinanceChecksView({
       {subTab === 'simulator' && (
         <SimulatorPage
           workspaceId={workspaceId}
+          useOpsBaseline
+          baselineLabel={opsData?.business_name || 'فروشگاه و پخش لوازم دیجیتال آوا'}
           onRunSimulator={onRunSimulator}
           onCreateAction={onCreateAction}
           theme="light"

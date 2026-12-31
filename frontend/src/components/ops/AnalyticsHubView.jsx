@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { Building2, FileBarChart2, LineChart, SlidersHorizontal } from 'lucide-react'
 import MetricsPage from '../metrics/MetricsPage'
 import SimulatorPage from '../simulator/SimulatorPage'
@@ -23,9 +23,21 @@ export default function AnalyticsHubView({
 }) {
   const [tab, setTab] = useState(initialTab) // 'metrics' | 'simulator' | 'reports'
 
+  // Sync sub-tab whenever parent updates initialTab prop
+  useEffect(() => {
+    if (initialTab) {
+      setTab(initialTab)
+    }
+  }, [initialTab])
+
+  const selectedSelectVal =
+    workspaces.find((w) => w.id === activeWorkspaceId || w.slug === activeWorkspaceId)?.id ||
+    activeWorkspaceId ||
+    ''
+
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="no-print flex flex-wrap items-center justify-between gap-3">
         <div className="inline-flex flex-wrap bg-slate-100 border border-slate-200/80 p-1 rounded-xl gap-1">
           <button
             type="button"
@@ -69,7 +81,8 @@ export default function AnalyticsHubView({
           <Building2 className="w-4 h-4 text-slate-500 shrink-0" strokeWidth={1.6} />
           <span className="text-[12px] text-slate-500">سناریو:</span>
           <select
-            value={activeWorkspaceId || ''}
+            aria-label="انتخاب سناریوی تحلیلی"
+            value={selectedSelectVal}
             onChange={(e) => onSwitchWorkspace(e.target.value)}
             className="bg-transparent text-[12.5px] font-medium text-slate-900 focus:outline-none cursor-pointer"
           >
@@ -96,7 +109,8 @@ export default function AnalyticsHubView({
 
       {tab === 'simulator' && (
         <SimulatorPage
-          workspaceId={activeWorkspaceId}
+          workspaceId={selectedSelectVal || activeWorkspaceId}
+          baselineLabel={activeWorkspace?.name}
           onRunSimulator={onRunSimulator}
           onCreateAction={onConvertToAction}
           theme="light"
@@ -106,7 +120,7 @@ export default function AnalyticsHubView({
       {tab === 'reports' && (
         <ReportsTab
           workspace={activeWorkspace}
-          workspaceId={activeWorkspaceId}
+          workspaceId={selectedSelectVal || activeWorkspaceId}
           overview={overview}
           onRefresh={onRefresh}
           onNotify={onNotify}

@@ -61,7 +61,6 @@ def _extract_root_cause_driver(
             [],
         )
 
-    # Compute average of each breakdown key across prior baseline points
     prior_sums: dict[str, list[float]] = {}
     for pt in points[:-1][-14:]:
         bd = pt.get("breakdown") or {}
@@ -78,7 +77,7 @@ def _extract_root_cause_driver(
         prev_vals = prior_sums.get(str(k), [])
         prev_avg = statistics.mean(prev_vals) if prev_vals else fv
         delta = fv - prev_avg
-        delta_pct = ((delta / prev_avg) * 100.0) if abs(prev_avg) > 1e-9 else 0.0
+        delta_pct = ((delta / prev_avg) * 100.0) if abs(prev_avg) > 1e-9 else (100.0 if abs(delta) > 1e-9 else 0.0)
         drivers.append(
             {
                 "segment": str(k),
@@ -89,8 +88,17 @@ def _extract_root_cause_driver(
             }
         )
 
-    # Sort drivers by largest absolute relative or absolute movement
-    drivers.sort(key=lambda d: abs(d["delta_percent"]) if abs(d["delta_percent"]) > 0 else abs(d["current"]), reverse=True)
+    # Sort cleanly by (has_movement, |delta_percent|, |delta|, |current|) — NEVER mixing percentage & Toman!
+    total_abs = sum(abs(d["current"]) for d in drivers) or 1.0
+    drivers.sort(
+        key=lambda d: (
+            1 if abs(d["delta_percent"]) > 0.05 else 0,
+            abs(d["delta_percent"]),
+            abs(d["delta"]) / total_abs,
+            abs(d["current"]) / total_abs,
+        ),
+        reverse=True,
+    )
 
     if not drivers:
         return "تغییر در کل بخش‌ها توزیع شده است.", []
@@ -114,6 +122,33 @@ def _extract_root_cause_driver(
     return why, drivers[:5]
 
 
+def _classify_point(
+    z_score: float,
+    change_percent: float,
+    direction: str,
+    sensitivity: float,
+) -> str:
+    """
+    Classify KPI point respecting the user's `anomaly_sensitivity` cleanly:
+    - Higher sensitivity threshold (e.g. 2.5–3.5) makes detection stricter (fewer alerts).
+    - Lower sensitivity threshold (e.g. 1.2–1.5) makes detection more responsive.
+    """
+    is_bad = (z_score < 0) if direction == "UP_IS_GOOD" else (z_score > 0)
+    abs_z = abs(z_score)
+    crit_z = max(2.2, sensitivity + 0.5)
+    # Scale percentage fallback floor proportionally to sensitivity so user slider always matters
+    pct_warn_floor = 18.0 * (sensitivity / 1.8)
+    pct_crit_floor = 32.0 * (sensitivity / 1.8)
+
+    if is_bad and (abs_z >= crit_z or (abs_z >= sensitivity and abs(change_percent) >= pct_crit_floor)):
+        return "CRITICAL"
+    if is_bad and (abs_z >= sensitivity or (abs_z >= sensitivity * 0.85 and abs(change_percent) >= pct_warn_floor)):
+        return "WARNING"
+    if (not is_bad) and abs_z >= max(2.0, sensitivity + 0.2):
+        return "POSITIVE"
+    return "NORMAL"
+
+
 def analyze_metric(
     metric: dict[str, Any],
     sensitivity: float = 1.8,
@@ -121,7 +156,9 @@ def analyze_metric(
 ) -> dict[str, Any]:
     """
     Deterministic Weekend-Aware Rolling Z-Score & Anomaly Detection Engine.
-    Compares Iran weekdays (Sat-Wed) against prior weekdays, and Thu/Fri against prior weekends.
+    - Compares Iran weekdays (Sat-Wed) against prior weekdays, and Thu/Fri against prior weekends.
+    - Uses leave-one-out statistics for historical points to eliminate Z-score data leakage.
+    - Guards mean == 0 safely to avoid Z explosion.
     """
     points = metric.get("points", [])
     if not points:
@@ -130,6 +167,8 @@ def analyze_metric(
             "latest_value": 0.0,
             "formatted_value": format_metric_value(0.0, metric["unit"]),
             "baseline_mean": 0.0,
+            "weekday_mean": 0.0,
+            "weekend_mean": 0.0,
             "std_dev": 0.0,
             "lower_bound": 0.0,
             "upper_bound": 0.0,
@@ -140,19 +179,15 @@ def analyze_metric(
             "root_cause_drivers": [],
             "evidence_badge": f"منبع: {metric['title']} • بدون داده",
             "sparkline": [],
-            "annotated_points": [],
+            "points": [],
             "anomalies": [],
         }
 
     latest = points[-1]
     latest_val = float(latest["value"])
     latest_is_wknd = is_iran_weekend(latest["date"])
-
-    # Separate baseline stats for weekdays vs weekends if enabled
-    prior_points = points[:-1]
-    wkday_vals = [float(p["value"]) for p in prior_points if not is_iran_weekend(p["date"])]
-    wknd_vals = [float(p["value"]) for p in prior_points if is_iran_weekend(p["date"])]
-    all_prior_vals = [float(p["value"]) for p in prior_points]
+    unit = metric.get("unit", "")
+    direction = metric.get("direction", "UP_IS_GOOD")
 
     def _stats_for(vals: list[float], fallback_vals: list[float]) -> tuple[float, float]:
         source = vals if len(vals) >= 3 else (fallback_vals if fallback_vals else [latest_val])
@@ -161,9 +196,17 @@ def analyze_metric(
             sd = statistics.stdev(source)
         else:
             sd = abs(mu) * 0.1
-        # Prevent divide-by-zero on flat metrics (e.g. stockout count mostly 1)
-        min_sd = max(abs(mu) * 0.05, 0.25 if metric["unit"] in {"کالا", "معامله", "سرنخ", "عدد"} else 0.05)
+        # Safe minimum std floor even when mu == 0 so Z-score never explodes
+        base_floor = 0.5 if unit in {"کالا", "معامله", "سرنخ", "عدد", "سفارش"} else (
+            1.0 if unit in {"دقیقه", "روز", "درصد"} else 100_000.0 if unit == "تومان" else 0.1
+        )
+        min_sd = max(abs(mu) * 0.05, base_floor)
         return mu, max(sd, min_sd)
+
+    prior_points = points[:-1]
+    wkday_vals = [float(p["value"]) for p in prior_points if not is_iran_weekend(p["date"])]
+    wknd_vals = [float(p["value"]) for p in prior_points if is_iran_weekend(p["date"])]
+    all_prior_vals = [float(p["value"]) for p in prior_points]
 
     if iran_weekend_aware:
         base_pool = wknd_vals if latest_is_wknd else wkday_vals
@@ -176,21 +219,10 @@ def analyze_metric(
         wknd_mean, wknd_sd = mean, std_dev
 
     z_score = round((latest_val - mean) / std_dev, 2) if std_dev > 0 else 0.0
-    change_percent = round(((latest_val - mean) / mean) * 100.0, 1) if abs(mean) > 1e-9 else 0.0
+    z_score = max(-25.0, min(25.0, z_score))
+    change_percent = round(((latest_val - mean) / abs(mean)) * 100.0, 1) if abs(mean) > 1e-6 else 0.0
 
-    direction = metric.get("direction", "UP_IS_GOOD")
-    is_bad_direction = (z_score < 0) if direction == "UP_IS_GOOD" else (z_score > 0)
-    abs_z = abs(z_score)
-
-    if is_bad_direction and (abs_z >= max(2.3, sensitivity + 0.4) or abs(change_percent) >= 35.0):
-        status = "CRITICAL"
-    elif is_bad_direction and (abs_z >= sensitivity or abs(change_percent) >= 20.0):
-        status = "WARNING"
-    elif (not is_bad_direction) and abs_z >= max(2.0, sensitivity + 0.2):
-        status = "POSITIVE"
-    else:
-        status = "NORMAL"
-
+    status = _classify_point(z_score, change_percent, direction, sensitivity)
     lower_bound = round(max(0.0, mean - sensitivity * std_dev), 2)
     upper_bound = round(mean + sensitivity * std_dev, 2)
 
@@ -203,25 +235,28 @@ def analyze_metric(
         f"Z-Score: {to_persian_digits(f'{z_score:+.2f}')}{calendar_tag}"
     )
 
+    # Historical annotation using leave-one-out baseline (excludes point idx itself from its own baseline!)
     annotated_points: list[dict[str, Any]] = []
     anomalies: list[dict[str, Any]] = []
+    all_vals_with_wknd = [(float(p["value"]), is_iran_weekend(p["date"])) for p in points]
+
     for idx, p in enumerate(points):
-        p_wknd = is_iran_weekend(p["date"])
-        p_mu, p_sd = (wknd_mean, wknd_sd) if (iran_weekend_aware and p_wknd) else (wkday_mean, wkday_sd)
+        p_val, p_wknd = all_vals_with_wknd[idx]
+        if idx == len(points) - 1:
+            p_mu, p_sd = mean, std_dev
+        else:
+            others_all = [v for i, (v, _) in enumerate(all_vals_with_wknd) if i != idx]
+            if iran_weekend_aware:
+                others_same = [v for i, (v, w) in enumerate(all_vals_with_wknd) if i != idx and w == p_wknd]
+                p_mu, p_sd = _stats_for(others_same, others_all)
+            else:
+                p_mu, p_sd = _stats_for(others_all, [p_val])
+
         p_lb = round(max(0.0, p_mu - sensitivity * p_sd), 2)
         p_ub = round(p_mu + sensitivity * p_sd, 2)
-        p_val = float(p["value"])
-        p_z = round((p_val - p_mu) / p_sd, 2) if p_sd > 0 else 0.0
-        p_chg = round(((p_val - p_mu) / p_mu) * 100.0, 1) if abs(p_mu) > 1e-9 else 0.0
-        p_bad = (p_z < 0) if direction == "UP_IS_GOOD" else (p_z > 0)
-
-        p_sev = "NORMAL"
-        if p_bad and (abs(p_z) >= max(2.3, sensitivity + 0.4) or abs(p_chg) >= 35.0):
-            p_sev = "CRITICAL"
-        elif p_bad and (abs(p_z) >= sensitivity or abs(p_chg) >= 20.0):
-            p_sev = "WARNING"
-        elif (not p_bad) and abs(p_z) >= max(2.0, sensitivity + 0.2):
-            p_sev = "POSITIVE"
+        p_z = max(-25.0, min(25.0, round((p_val - p_mu) / p_sd, 2) if p_sd > 0 else 0.0))
+        p_chg = round(((p_val - p_mu) / abs(p_mu)) * 100.0, 1) if abs(p_mu) > 1e-6 else 0.0
+        p_sev = _classify_point(p_z, p_chg, direction, sensitivity)
 
         is_anom = p_sev in {"CRITICAL", "WARNING"}
         jalali_short = iso_to_jalali_str(p["date"], with_year=False)
@@ -231,6 +266,8 @@ def analyze_metric(
                 "date": p["date"],
                 "jalali": jalali_short,
                 "value": p_val,
+                "baseline": round(p_mu, 2),
+                "change_percent": p_chg,
                 "lower_bound": p_lb,
                 "upper_bound": p_ub,
                 "is_weekend": p_wknd,
@@ -241,7 +278,6 @@ def analyze_metric(
             }
         )
 
-        # Record recent anomalies (last 5 days) for the Root-Cause feed
         if is_anom and idx >= max(0, len(points) - 5):
             pt_why, pt_drivers = _extract_root_cause_driver(metric, points[: idx + 1], p_chg, p_sev)
             anomalies.append(
@@ -249,15 +285,15 @@ def analyze_metric(
                     "id": f"anom_{metric['key']}_{p['date']}",
                     "metric_key": metric["key"],
                     "metric_title": metric["title"],
-                    "unit": metric["unit"],
+                    "unit": unit,
                     "date": p["date"],
                     "jalali": jalali_short,
                     "severity": p_sev,
                     "actual_value": p_val,
-                    "formatted_actual": format_metric_value(p_val, metric["unit"]),
-                    "formatted_value": format_metric_value(p_val, metric["unit"]),
+                    "formatted_actual": format_metric_value(p_val, unit),
+                    "formatted_value": format_metric_value(p_val, unit),
                     "expected_value": round(p_mu, 2),
-                    "formatted_expected": format_metric_value(p_mu, metric["unit"]),
+                    "formatted_expected": format_metric_value(p_mu, unit),
                     "change_percent": p_chg,
                     "z_score": p_z,
                     "root_cause_summary": pt_why,
@@ -283,15 +319,17 @@ def analyze_metric(
     return {
         "key": metric["key"],
         "title": metric["title"],
-        "unit": metric["unit"],
+        "unit": unit,
         "direction": direction,
         "target_value": metric.get("target_value"),
         "weight": metric.get("weight", 1.0),
         "latest_value": latest_val,
-        "formatted_value": format_metric_value(latest_val, metric["unit"]),
+        "formatted_value": format_metric_value(latest_val, unit),
         "mean": round(mean, 2),
         "baseline_mean": round(mean, 2),
-        "formatted_baseline": format_metric_value(mean, metric["unit"]),
+        "weekday_mean": round(wkday_mean, 2),
+        "weekend_mean": round(wknd_mean, 2),
+        "formatted_baseline": format_metric_value(mean, unit),
         "std_dev": round(std_dev, 2),
         "lower_bound": lower_bound,
         "upper_bound": upper_bound,
@@ -320,11 +358,9 @@ def evaluate_workspace(
         for m in raw_metrics
     ]
 
-    # Collect latest-day anomalies first, sorted by severity & |z_score|
     latest_anomalies: list[dict[str, Any]] = []
     for em in evaluated_metrics:
         if em["status"] in {"CRITICAL", "WARNING"}:
-            # Prefer latest anomaly item if generated
             if em["anomalies"]:
                 latest_anomalies.append(em["anomalies"][-1])
             else:
@@ -353,7 +389,6 @@ def evaluate_workspace(
     sev_rank = {"CRITICAL": 0, "WARNING": 1, "POSITIVE": 2, "NORMAL": 3}
     latest_anomalies.sort(key=lambda a: (sev_rank.get(a["severity"], 9), -abs(a["z_score"])))
 
-    # Health Score deterministic formula (0..100)
     critical_count = sum(1 for em in evaluated_metrics if em["status"] == "CRITICAL")
     warning_count = sum(1 for em in evaluated_metrics if em["status"] == "WARNING")
 
@@ -381,14 +416,13 @@ def evaluate_workspace(
         if a.get("status") in {"APPROVED", "IN_PROGRESS"} and a.get("priority_label") == "URGENT"
     )
 
-    raw_score = (
-        100.0
-        - (critical_count * 8.0)
-        - (warning_count * 4.0)
-        - min(8.0, target_penalty)
-        + (completed_urgent * 6.0)
-        + (approved_boost * 2.0)
-    )
+    # Cap positive action boost at +18 so unresolved critical crises cannot be masked to 100/100!
+    action_recovery_boost = min(18.0, (completed_urgent * 6.0) + (approved_boost * 2.0))
+    penalty_total = (critical_count * 10.0) + (warning_count * 5.0) + min(10.0, target_penalty)
+    # Recovery cannot exceed 70% of current active crisis penalty
+    capped_boost = min(action_recovery_boost, penalty_total * 0.7) if penalty_total > 0 else 0.0
+
+    raw_score = 100.0 - penalty_total + capped_boost
     score = int(max(15, min(100, round(raw_score))))
     if score >= 85:
         h_status = "EXCELLENT"
@@ -421,43 +455,58 @@ def run_what_if_simulation(
     ad_budget_change_pct: float = 0.0,
     conversion_boost_pct: float = 0.0,
     receivables_recovery_pct: float = 0.0,
+    financial_baseline: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """
     Deterministic 30-day What-If financial simulation tailored to Iran's volatile market.
+    - Uses weighted Iran week (5/7 weekday mean + 2/7 weekend mean) * 30 or explicit financial_baseline
+      so Thursday/Friday reference dates NEVER skew monthly revenue!
+    - Ensures weekly chart sums reconcile accurately with monthly projected totals.
     """
     rev_metric = next(
         (m for m in evaluated_metrics if m["key"] in {"revenue", "monthly_bookings", "branch_revenue"}),
         next((m for m in evaluated_metrics if m["unit"] == "تومان"), None),
     )
-    daily_rev = (
-        rev_metric["baseline_mean"]
-        if (rev_metric and rev_metric["baseline_mean"] > 0)
-        else 80_000_000.0
-    )
+
+    fb = financial_baseline or {}
+    if fb.get("monthly_revenue") and float(fb["monthly_revenue"]) > 0:
+        base_monthly_rev = float(fb["monthly_revenue"])
+    elif rev_metric:
+        wkday_m = float(rev_metric.get("weekday_mean") or rev_metric.get("baseline_mean") or 0)
+        wknd_m = float(rev_metric.get("weekend_mean") or rev_metric.get("baseline_mean") or 0)
+        if wkday_m > 0 and wknd_m > 0:
+            weighted_daily = (5.0 / 7.0) * wkday_m + (2.0 / 7.0) * wknd_m
+        else:
+            weighted_daily = float(rev_metric.get("baseline_mean") or 80_000_000.0)
+        base_monthly_rev = weighted_daily * 30.0
+    else:
+        base_monthly_rev = 2_400_000_000.0
+
     overdue_metric = next(
         (m for m in evaluated_metrics if m["key"] in {"overdue_invoices", "overdue_invoices_m"}),
         None,
     )
-    if overdue_metric:
+    if fb.get("overdue_receivables") is not None and float(fb["overdue_receivables"]) >= 0:
+        overdue_pool = float(fb["overdue_receivables"])
+    elif overdue_metric:
         overdue_pool = (
             overdue_metric["latest_value"] * 1_000_000.0
             if overdue_metric.get("unit") == "میلیون تومان"
             else overdue_metric["latest_value"]
         )
     else:
-        overdue_pool = daily_rev * 3.5
+        overdue_pool = (base_monthly_rev / 30.0) * 3.5
 
-    # Baseline 30-day P&L
-    base_monthly_rev = daily_rev * 30.0
-    base_cogs_ratio = 0.58  # Goods / direct service cost
-    base_ad_ratio = 0.09
-    base_fixed_ratio = 0.13
+    # Baseline 30-day P&L (use industry-specific ratios when provided in financial_baseline)
+    base_cogs_ratio = float(fb.get("cogs_ratio", 0.58))
+    base_ad_ratio = float(fb.get("ad_ratio", 0.09))
+    base_fixed_ratio = float(fb.get("fixed_ratio", 0.13))
     base_cogs = base_monthly_rev * base_cogs_ratio
     base_ad = base_monthly_rev * base_ad_ratio
     base_fixed = base_monthly_rev * base_fixed_ratio
     base_cost = base_cogs + base_ad + base_fixed
     base_profit = base_monthly_rev - base_cost
-    base_margin = (base_profit / base_monthly_rev) * 100.0
+    base_margin = (base_profit / base_monthly_rev) * 100.0 if base_monthly_rev > 0 else 0.0
     base_cashflow = base_profit - (overdue_pool * 0.25)
 
     # Clamp inputs safely
@@ -467,23 +516,17 @@ def run_what_if_simulation(
     conv_chg = max(-30.0, min(50.0, float(conversion_boost_pct)))
     recov = max(0.0, min(100.0, float(receivables_recovery_pct)))
 
-    # Volume & price elasticities
-    # Discount increases volume (elasticity ~1.25 with diminishing return) while reducing unit price
     disc_vol_lift = 1.0 + (disc / 100.0) * 1.25 * (1.0 - disc / 120.0)
-    # Ad budget lift with realistic diminishing returns
     ad_factor = 1.0 + ad_chg / 100.0
     ad_vol_lift = 1.0 + 0.28 * (math.sqrt(max(0.25, ad_factor)) - 1.0)
-    # Conversion rate directly multiplies website share (~60% of volume)
     conv_vol_lift = 1.0 + (conv_chg / 100.0) * 0.65
 
     volume_multiplier = max(0.4, disc_vol_lift * ad_vol_lift * conv_vol_lift)
     price_multiplier = 1.0 - (disc / 100.0)
 
     proj_monthly_rev = base_monthly_rev * volume_multiplier * price_multiplier
-    # COGS scales with volume AND cost/FX shock!
     proj_cogs = base_cogs * volume_multiplier * (1.0 + c_shock / 100.0)
     proj_ad = base_ad * ad_factor
-    # Fixed overhead partially affected by inflation/FX shock (30% sensitivity)
     proj_fixed = base_fixed * (1.0 + (c_shock / 100.0) * 0.25)
     proj_cost = proj_cogs + proj_ad + proj_fixed
     proj_profit = proj_monthly_rev - proj_cost
@@ -505,18 +548,18 @@ def run_what_if_simulation(
     else:
         risk_level = "LOW"
 
-    # Build 4-week comparison series for Recharts
-    week_weights = [0.23, 0.25, 0.26, 0.26]
+    # Build 4-week comparison series where sum(weights) == 1.0 AND sum(delta_weights) == 1.0!
+    week_weights = [0.23, 0.25, 0.26, 0.26]  # sums to 1.00
+    delta_weights = [0.20, 0.24, 0.27, 0.29]  # sums to 1.00 (gradual ramp, exact reconciliation!)
     comparison_series = []
-    for idx, w in enumerate(week_weights, start=1):
-        ramp = 0.75 + 0.08 * idx  # projected effect gradually stabilizes
+    for idx, (w, dw) in enumerate(zip(week_weights, delta_weights), start=1):
         comparison_series.append(
             {
                 "week": to_persian_digits(f"هفته {idx}"),
                 "baseline_revenue": round(base_monthly_rev * w),
-                "projected_revenue": round((base_monthly_rev + rev_diff * ramp) * w),
+                "projected_revenue": round(base_monthly_rev * w + rev_diff * dw),
                 "baseline_profit": round(base_profit * w),
-                "projected_profit": round((base_profit + profit_diff * ramp) * w),
+                "projected_profit": round(base_profit * w + profit_diff * dw),
             }
         )
 

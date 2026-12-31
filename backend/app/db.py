@@ -10,6 +10,8 @@ from typing import Any, Iterator
 
 from .config import settings
 
+SCHEMA_VERSION = 2
+
 
 def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
@@ -20,16 +22,44 @@ def _new_id(prefix: str = "") -> str:
     return f"{prefix}_{raw}" if prefix else raw
 
 
+def _safe_json_loads(raw: str | None, default: Any) -> Any:
+    if not raw:
+        return default
+    try:
+        parsed = json.loads(raw)
+        return parsed if isinstance(parsed, type(default)) else default
+    except Exception:
+        return default
+
+
 @contextmanager
 def get_conn() -> Iterator[sqlite3.Connection]:
     settings.DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(settings.DB_PATH), check_same_thread=False)
+    conn = sqlite3.connect(str(settings.DB_PATH), timeout=15.0, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON;")
+    conn.execute("PRAGMA busy_timeout = 5000;")
+    conn.execute("PRAGMA synchronous = NORMAL;")
     try:
         yield conn
+    except Exception:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        raise
     finally:
         conn.close()
+
+
+def checkpoint_wal() -> None:
+    """Flush WAL cleanly on shutdown so the database file is self-contained."""
+    try:
+        if settings.DB_PATH.exists():
+            with get_conn() as conn:
+                conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
+    except Exception:
+        pass
 
 
 def init_db() -> None:
@@ -37,7 +67,6 @@ def init_db() -> None:
     with get_conn() as conn:
         conn.execute("PRAGMA journal_mode=WAL;")
 
-        # Legacy starter tables (kept for full backward compatibility)
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS chat_messages (
@@ -69,6 +98,15 @@ def init_db() -> None:
             CREATE TABLE IF NOT EXISTS app_state (
                 key TEXT PRIMARY KEY,
                 value TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS ops_snapshots (
+                key TEXT PRIMARY KEY,
+                payload_json TEXT NOT NULL,
+                updated_at TEXT NOT NULL
             )
             """
         )
@@ -125,12 +163,10 @@ def init_db() -> None:
                 date TEXT NOT NULL,
                 value REAL NOT NULL,
                 breakdown_json TEXT DEFAULT '{}',
+                UNIQUE(metric_id, date),
                 FOREIGN KEY (metric_id) REFERENCES kpi_metrics(id) ON DELETE CASCADE
             )
             """
-        )
-        conn.execute(
-            "CREATE INDEX IF NOT EXISTS idx_metric_points_metric_date ON metric_points(metric_id, date)"
         )
         conn.execute(
             """
@@ -217,73 +253,68 @@ def init_db() -> None:
             )
             """
         )
+
+        # Deduplicate existing metric_points (if upgraded from v1 DB) before creating unique index
+        conn.execute(
+            """
+            DELETE FROM metric_points
+            WHERE id NOT IN (
+                SELECT MAX(id) FROM metric_points GROUP BY metric_id, date
+            )
+            """
+        )
+        # Indexes on all workspace_id FKs and unique (metric_id, date)
+        conn.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_metric_points_metric_date ON metric_points(metric_id, date)"
+        )
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_team_members_ws ON team_members(workspace_id)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_kpi_metrics_ws ON kpi_metrics(workspace_id)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_action_items_ws ON action_items(workspace_id)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_briefings_ws ON briefings(workspace_id)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_team_notes_ws ON team_notes(workspace_id)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_reports_ws ON reports(workspace_id)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_analyst_messages_ws ON analyst_messages(workspace_id)")
+        conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION};")
         conn.commit()
 
 
-# ---------- Legacy Starter Helpers ----------
+# ---------- Operational Snapshot Persistence (ModirYar Ops) ----------
 
-def save_message(role: str, content: str, mode: str = "mock") -> int:
+def save_ops_snapshot(key: str, payload: dict[str, Any]) -> None:
     with get_conn() as conn:
-        cur = conn.execute(
-            "INSERT INTO chat_messages (role, content, mode, created_at) VALUES (?, ?, ?, ?)",
-            (role, content, mode, _now_iso()),
+        conn.execute(
+            """
+            INSERT INTO ops_snapshots (key, payload_json, updated_at)
+            VALUES (?, ?, ?)
+            ON CONFLICT(key) DO UPDATE SET payload_json = excluded.payload_json, updated_at = excluded.updated_at
+            """,
+            (key, json.dumps(payload, ensure_ascii=False), _now_iso()),
         )
         conn.commit()
-        return int(cur.lastrowid)
 
 
-def get_messages(limit: int = 50) -> list[dict[str, Any]]:
-    with get_conn() as conn:
-        rows = conn.execute(
-            "SELECT id, role, content, mode, created_at FROM chat_messages ORDER BY id DESC LIMIT ?",
-            (limit,),
-        ).fetchall()
-    return [dict(r) for r in reversed(rows)]
+def load_ops_snapshot(key: str) -> dict[str, Any] | None:
+    try:
+        with get_conn() as conn:
+            row = conn.execute(
+                "SELECT payload_json FROM ops_snapshots WHERE key = ?",
+                (key,),
+            ).fetchone()
+        if not row:
+            return None
+        parsed = _safe_json_loads(row["payload_json"], {})
+        return parsed if parsed else None
+    except Exception:
+        return None
 
 
-def clear_messages() -> None:
-    with get_conn() as conn:
-        conn.execute("DELETE FROM chat_messages")
-        conn.commit()
-
-
-def save_record(
-    filename: str,
-    file_type: str,
-    summary: str,
-    payload: dict[str, Any],
-    mode: str = "mock",
-) -> int:
-    with get_conn() as conn:
-        cur = conn.execute(
-            """
-            INSERT INTO analysis_records (filename, file_type, summary, payload_json, mode, created_at)
-            VALUES (?, ?, ?, ?, ?, ?)
-            """,
-            (filename, file_type, summary, json.dumps(payload, ensure_ascii=False), mode, _now_iso()),
-        )
-        conn.commit()
-        return int(cur.lastrowid)
-
-
-def get_records(limit: int = 25) -> list[dict[str, Any]]:
-    with get_conn() as conn:
-        rows = conn.execute(
-            """
-            SELECT id, filename, file_type, summary, payload_json, mode, created_at
-            FROM analysis_records ORDER BY id DESC LIMIT ?
-            """,
-            (limit,),
-        ).fetchall()
-    out: list[dict[str, Any]] = []
-    for r in rows:
-        item = dict(r)
-        try:
-            item["payload"] = json.loads(item.pop("payload_json"))
-        except Exception:
-            item["payload"] = {}
-        out.append(item)
-    return out
+def delete_ops_snapshot(key: str) -> None:
+    try:
+        with get_conn() as conn:
+            conn.execute("DELETE FROM ops_snapshots WHERE key = ?", (key,))
+            conn.commit()
+    except Exception:
+        pass
 
 
 # ---------- App State & Workspaces ----------
@@ -321,38 +352,53 @@ def _row_to_workspace(row: sqlite3.Row, team: list[dict[str, Any]] | None = None
 
 
 def list_workspaces() -> list[dict[str, Any]]:
+    """Batch-fetch all workspaces and their team_members in 2 queries (zero N+1)."""
     with get_conn() as conn:
         rows = conn.execute("SELECT * FROM workspaces ORDER BY created_at ASC").fetchall()
-        result: list[dict[str, Any]] = []
-        for r in rows:
-            members = [
-                dict(m)
-                for m in conn.execute(
-                    "SELECT id, name, role, contact_hint FROM team_members WHERE workspace_id = ? ORDER BY id ASC",
-                    (r["id"],),
-                ).fetchall()
-            ]
-            result.append(_row_to_workspace(r, members))
-    return result
+        tm_rows = conn.execute(
+            "SELECT id, workspace_id, name, role, contact_hint FROM team_members ORDER BY id ASC"
+        ).fetchall()
+    team_by_ws: dict[str, list[dict[str, Any]]] = {}
+    for m in tm_rows:
+        team_by_ws.setdefault(m["workspace_id"], []).append(
+            {"id": m["id"], "name": m["name"], "role": m["role"], "contact_hint": m["contact_hint"]}
+        )
+    return [_row_to_workspace(r, team_by_ws.get(r["id"], [])) for r in rows]
 
 
 def get_workspace(identifier: str | None = None) -> dict[str, Any] | None:
-    target = identifier or get_state("active_workspace_id")
+    """
+    Resolve a workspace by explicit `id` or `slug`.
+    CRITICAL FIX: If an explicit `identifier` is supplied and does NOT exist, return `None`
+    instead of silently falling back to `kalamarket` (prevents accidental overwrite/corruption).
+    Only falls back to active/kalamarket when `identifier` is None/empty.
+    """
+    explicit = (identifier or "").strip() if identifier is not None else ""
     with get_conn() as conn:
         row = None
-        if target:
+        if explicit:
             row = conn.execute(
                 "SELECT * FROM workspaces WHERE id = ? OR slug = ? LIMIT 1",
-                (target, target),
+                (explicit, explicit),
             ).fetchone()
-        if not row:
-            row = conn.execute(
-                "SELECT * FROM workspaces WHERE slug = 'kalamarket' LIMIT 1"
-            ).fetchone()
-        if not row:
-            row = conn.execute("SELECT * FROM workspaces ORDER BY created_at ASC LIMIT 1").fetchone()
-        if not row:
-            return None
+            if not row:
+                return None
+        else:
+            active_id = get_state("active_workspace_id")
+            if active_id:
+                row = conn.execute(
+                    "SELECT * FROM workspaces WHERE id = ? OR slug = ? LIMIT 1",
+                    (active_id, active_id),
+                ).fetchone()
+            if not row:
+                row = conn.execute(
+                    "SELECT * FROM workspaces WHERE slug = 'kalamarket' LIMIT 1"
+                ).fetchone()
+            if not row:
+                row = conn.execute("SELECT * FROM workspaces ORDER BY created_at ASC LIMIT 1").fetchone()
+            if not row:
+                return None
+
         members = [
             dict(m)
             for m in conn.execute(
@@ -395,6 +441,61 @@ def update_workspace_settings(
     return get_workspace(workspace_id)
 
 
+def replace_workspace_metrics(
+    workspace_id: str,
+    metrics: list[dict[str, Any]],
+    *,
+    data_quality_score: int | None = None,
+    new_name: str | None = None,
+) -> None:
+    """
+    Safely replace ONLY the KPIs & points of an existing workspace without deleting
+    its team_members, team_notes, action_items, reports, or analyst chat history!
+    """
+    with get_conn() as conn:
+        conn.execute("BEGIN IMMEDIATE;")
+        if new_name and new_name.strip():
+            conn.execute("UPDATE workspaces SET name = ? WHERE id = ?", (new_name.strip(), workspace_id))
+        if data_quality_score is not None:
+            conn.execute(
+                "UPDATE workspaces SET data_quality_score = ? WHERE id = ?",
+                (max(0, min(100, int(data_quality_score))), workspace_id),
+            )
+        conn.execute("DELETE FROM kpi_metrics WHERE workspace_id = ?", (workspace_id,))
+        for m in metrics:
+            cur = conn.execute(
+                """
+                INSERT INTO kpi_metrics (workspace_id, key, title, unit, direction, target_value, weight)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    workspace_id,
+                    m["key"],
+                    m["title"],
+                    m["unit"],
+                    m.get("direction", "UP_IS_GOOD"),
+                    m.get("target_value"),
+                    float(m.get("weight", 1.0)),
+                ),
+            )
+            metric_id = int(cur.lastrowid)
+            for pt in m.get("points", []):
+                conn.execute(
+                    """
+                    INSERT INTO metric_points (metric_id, date, value, breakdown_json)
+                    VALUES (?, ?, ?, ?)
+                    ON CONFLICT(metric_id, date) DO UPDATE SET value = excluded.value, breakdown_json = excluded.breakdown_json
+                    """,
+                    (
+                        metric_id,
+                        pt["date"],
+                        float(pt["value"]),
+                        json.dumps(pt.get("breakdown", {}), ensure_ascii=False),
+                    ),
+                )
+        conn.commit()
+
+
 def seed_workspace_from_dict(
     sc: dict[str, Any],
     *,
@@ -402,12 +503,14 @@ def seed_workspace_from_dict(
     priority_builder: Any,
     overwrite: bool = False,
 ) -> str:
-    """Insert a complete scenario dict into SQLite. If overwrite=True, replaces existing slug."""
+    """Insert a complete scenario dict into SQLite atomically using BEGIN IMMEDIATE."""
     slug = sc["slug"]
     now = _now_iso()
     with get_conn() as conn:
+        conn.execute("BEGIN IMMEDIATE;")
         existing = conn.execute("SELECT id FROM workspaces WHERE slug = ?", (slug,)).fetchone()
         if existing and not overwrite:
+            conn.commit()
             return existing["id"]
         if existing and overwrite:
             ws_id = existing["id"]
@@ -463,7 +566,11 @@ def seed_workspace_from_dict(
             metric_id = int(cur.lastrowid)
             for pt in m.get("points", []):
                 conn.execute(
-                    "INSERT INTO metric_points (metric_id, date, value, breakdown_json) VALUES (?, ?, ?, ?)",
+                    """
+                    INSERT INTO metric_points (metric_id, date, value, breakdown_json)
+                    VALUES (?, ?, ?, ?)
+                    ON CONFLICT(metric_id, date) DO UPDATE SET value = excluded.value, breakdown_json = excluded.breakdown_json
+                    """,
                     (
                         metric_id,
                         pt["date"],
@@ -534,45 +641,51 @@ def seed_workspace_from_dict(
 # ---------- Metrics & Points ----------
 
 def get_workspace_metrics(workspace_id: str) -> list[dict[str, Any]]:
+    """Batch-fetch all metrics and metric_points for a workspace in 2 queries (zero N+1)."""
     with get_conn() as conn:
         m_rows = conn.execute(
             "SELECT * FROM kpi_metrics WHERE workspace_id = ? ORDER BY id ASC",
             (workspace_id,),
         ).fetchall()
-        metrics: list[dict[str, Any]] = []
-        for m in m_rows:
-            p_rows = conn.execute(
-                "SELECT id, date, value, breakdown_json FROM metric_points WHERE metric_id = ? ORDER BY date ASC, id ASC",
-                (m["id"],),
-            ).fetchall()
-            pts: list[dict[str, Any]] = []
-            for p in p_rows:
-                try:
-                    bd = json.loads(p["breakdown_json"] or "{}")
-                except Exception:
-                    bd = {}
-                pts.append(
-                    {
-                        "id": p["id"],
-                        "date": p["date"],
-                        "value": float(p["value"]),
-                        "breakdown": bd,
-                    }
-                )
-            metrics.append(
-                {
-                    "id": m["id"],
-                    "workspace_id": m["workspace_id"],
-                    "key": m["key"],
-                    "title": m["title"],
-                    "unit": m["unit"],
-                    "direction": m["direction"],
-                    "target_value": float(m["target_value"]) if m["target_value"] is not None else None,
-                    "weight": float(m["weight"]),
-                    "points": pts,
-                }
-            )
-    return metrics
+        if not m_rows:
+            return []
+        metric_ids = [int(m["id"]) for m in m_rows]
+        placeholders = ",".join("?" for _ in metric_ids)
+        p_rows = conn.execute(
+            f"""
+            SELECT id, metric_id, date, value, breakdown_json
+            FROM metric_points
+            WHERE metric_id IN ({placeholders})
+            ORDER BY metric_id ASC, date ASC, id ASC
+            """,
+            metric_ids,
+        ).fetchall()
+
+    pts_by_metric: dict[int, list[dict[str, Any]]] = {}
+    for p in p_rows:
+        pts_by_metric.setdefault(int(p["metric_id"]), []).append(
+            {
+                "id": p["id"],
+                "date": p["date"],
+                "value": float(p["value"]),
+                "breakdown": _safe_json_loads(p["breakdown_json"], {}),
+            }
+        )
+
+    return [
+        {
+            "id": m["id"],
+            "workspace_id": m["workspace_id"],
+            "key": m["key"],
+            "title": m["title"],
+            "unit": m["unit"],
+            "direction": m["direction"],
+            "target_value": float(m["target_value"]) if m["target_value"] is not None else None,
+            "weight": float(m["weight"]),
+            "points": pts_by_metric.get(int(m["id"]), []),
+        }
+        for m in m_rows
+    ]
 
 
 def update_latest_metric_point(
@@ -626,10 +739,7 @@ _PRIORITY_FA = {
 
 
 def _row_to_action(row: sqlite3.Row) -> dict[str, Any]:
-    try:
-        drafts = json.loads(row["draft_messages_json"] or "{}")
-    except Exception:
-        drafts = {}
+    drafts = _safe_json_loads(row["draft_messages_json"], {})
     label = row["priority_label"]
     return {
         "id": row["id"],
@@ -661,6 +771,7 @@ def list_actions(
     workspace_id: str,
     status: str | None = None,
     priority: str | None = None,
+    limit: int = 100,
 ) -> list[dict[str, Any]]:
     query = "SELECT * FROM action_items WHERE workspace_id = ?"
     params: list[Any] = [workspace_id]
@@ -670,7 +781,8 @@ def list_actions(
     if priority:
         query += " AND priority_label = ?"
         params.append(priority.upper())
-    query += " ORDER BY CASE status WHEN 'DONE' THEN 2 WHEN 'DISMISSED' THEN 3 ELSE 1 END, priority_score DESC, id DESC"
+    query += " ORDER BY CASE status WHEN 'DONE' THEN 2 WHEN 'DISMISSED' THEN 3 ELSE 1 END, priority_score DESC, id DESC LIMIT ?"
+    params.append(max(1, min(500, int(limit))))
     with get_conn() as conn:
         rows = conn.execute(query, params).fetchall()
     return [_row_to_action(r) for r in rows]
@@ -751,6 +863,25 @@ def update_action(action_id: int, fields: dict[str, Any]) -> dict[str, Any] | No
     return _row_to_action(row) if row else None
 
 
+def batch_update_action_priorities(updates: list[tuple[int, int, int, int, str]]) -> int:
+    """Update multiple action priority fields in a single SQLite transaction."""
+    if not updates:
+        return 0
+    now = _now_iso()
+    with get_conn() as conn:
+        for action_id, imp, urg, p_score, p_label in updates:
+            conn.execute(
+                """
+                UPDATE action_items
+                SET impact_score = ?, urgency_score = ?, priority_score = ?, priority_label = ?, updated_at = ?
+                WHERE id = ?
+                """,
+                (imp, urg, p_score, p_label, now, action_id),
+            )
+        conn.commit()
+    return len(updates)
+
+
 def get_action(action_id: int) -> dict[str, Any] | None:
     with get_conn() as conn:
         row = conn.execute("SELECT * FROM action_items WHERE id = ?", (action_id,)).fetchone()
@@ -795,8 +926,8 @@ def _row_to_briefing(row: sqlite3.Row) -> dict[str, Any]:
         "health_score": int(row["health_score"]),
         "health_status": row["health_status"],
         "headline": row["headline"],
-        "highlights": json.loads(row["highlights_json"] or "[]"),
-        "risks": json.loads(row["risks_json"] or "[]"),
+        "highlights": _safe_json_loads(row["highlights_json"], []),
+        "risks": _safe_json_loads(row["risks_json"], []),
         "focus_of_day": row["focus_of_day"],
         "whatsapp_text": row["whatsapp_text"],
         "generated_by": row["generated_by"],
@@ -819,21 +950,33 @@ def list_team_notes(workspace_id: str, limit: int = 20) -> list[dict[str, Any]]:
     with get_conn() as conn:
         rows = conn.execute(
             "SELECT id, workspace_id, sender, channel, content, created_at FROM team_notes WHERE workspace_id = ? ORDER BY id DESC LIMIT ?",
-            (workspace_id, limit),
+            (workspace_id, max(1, min(200, int(limit)))),
         ).fetchall()
     return [dict(r) for r in rows]
 
 
-def add_team_note(workspace_id: str, sender: str, channel: str, content: str) -> dict[str, Any]:
+def add_team_notes_batch(workspace_id: str, notes: list[dict[str, str]]) -> list[dict[str, Any]]:
+    """Insert multiple team notes in a single transaction."""
+    if not notes:
+        return []
     now = _now_iso()
+    saved: list[dict[str, Any]] = []
     with get_conn() as conn:
-        cur = conn.execute(
-            "INSERT INTO team_notes (workspace_id, sender, channel, content, created_at) VALUES (?, ?, ?, ?, ?)",
-            (workspace_id, sender, channel, content, now),
-        )
+        for m in notes:
+            cur = conn.execute(
+                "INSERT INTO team_notes (workspace_id, sender, channel, content, created_at) VALUES (?, ?, ?, ?, ?)",
+                (workspace_id, m["sender"], m["channel"], m["content"], now),
+            )
+            row = conn.execute("SELECT * FROM team_notes WHERE id = ?", (cur.lastrowid,)).fetchone()
+            saved.append(dict(row))
         conn.commit()
-        row = conn.execute("SELECT * FROM team_notes WHERE id = ?", (cur.lastrowid,)).fetchone()
-    return dict(row)
+    return saved
+
+
+def add_team_note(workspace_id: str, sender: str, channel: str, content: str) -> dict[str, Any]:
+    return add_team_notes_batch(
+        workspace_id, [{"sender": sender, "channel": channel, "content": content}]
+    )[0]
 
 
 # ---------- Reports ----------
@@ -851,7 +994,7 @@ def save_report(workspace_id: str, title: str, period_type: str, content: dict[s
 
 
 def _row_to_report(row: sqlite3.Row) -> dict[str, Any]:
-    data = json.loads(row["content_json"] or "{}")
+    data = _safe_json_loads(row["content_json"], {})
     data["id"] = row["id"]
     data["workspace_id"] = row["workspace_id"]
     data["title"] = row["title"]
@@ -864,7 +1007,7 @@ def list_reports(workspace_id: str, limit: int = 20) -> list[dict[str, Any]]:
     with get_conn() as conn:
         rows = conn.execute(
             "SELECT * FROM reports WHERE workspace_id = ? ORDER BY id DESC LIMIT ?",
-            (workspace_id, limit),
+            (workspace_id, max(1, min(100, int(limit)))),
         ).fetchall()
     return [_row_to_report(r) for r in rows]
 
@@ -900,7 +1043,7 @@ def _row_to_analyst_msg(row: sqlite3.Row) -> dict[str, Any]:
         "workspace_id": row["workspace_id"],
         "role": row["role"],
         "content": row["content"],
-        "metadata": json.loads(row["metadata_json"] or "{}"),
+        "metadata": _safe_json_loads(row["metadata_json"], {}),
         "created_at": row["created_at"],
     }
 
@@ -909,7 +1052,7 @@ def list_analyst_messages(workspace_id: str, limit: int = 40) -> list[dict[str, 
     with get_conn() as conn:
         rows = conn.execute(
             "SELECT * FROM analyst_messages WHERE workspace_id = ? ORDER BY id DESC LIMIT ?",
-            (workspace_id, limit),
+            (workspace_id, max(1, min(200, int(limit)))),
         ).fetchall()
     return [_row_to_analyst_msg(r) for r in reversed(rows)]
 

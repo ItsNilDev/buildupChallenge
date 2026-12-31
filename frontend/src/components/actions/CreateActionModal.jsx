@@ -1,6 +1,7 @@
 import React, { useState } from 'react'
 import { PlusCircle, X } from 'lucide-react'
 import { toFaDigits } from '../../utils/format'
+import { useModalBehavior } from '../../utils/useModalBehavior'
 
 export default function CreateActionModal({ open, teamMembers = [], onClose, onCreate }) {
   const [title, setTitle] = useState('')
@@ -13,6 +14,8 @@ export default function CreateActionModal({ open, teamMembers = [], onClose, onC
   const [financialImpact, setFinancialImpact] = useState('10000000')
   const [estimatedMinutes, setEstimatedMinutes] = useState('30')
   const [submitting, setSubmitting] = useState(false)
+
+  useModalBehavior(open, onClose)
 
   if (!open) return null
 
@@ -37,24 +40,33 @@ export default function CreateActionModal({ open, teamMembers = [], onClose, onC
       setTitle('')
       setDescription('')
       onClose()
+    } catch {
+      // Keep modal open on error so user doesn't lose input; parent displays error toast
     } finally {
       setSubmitting(false)
     }
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div className="fixed inset-0 bg-slate-950/65 backdrop-blur-xs" onClick={onClose} />
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label="ثبت اقدام دستی جدید"
+    >
+      <div className="fixed inset-0 bg-slate-950/55 backdrop-blur-[2px]" onClick={onClose} />
 
-      <div className="relative z-10 w-full max-w-lg rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden">
-        <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-          <h3 className="font-extrabold text-base text-slate-900 dark:text-white flex items-center gap-2">
-            <PlusCircle className="w-5 h-5 text-amber-500" />
+      <div className="relative z-10 w-full max-w-lg rounded-2xl bg-white border border-slate-200 shadow-2xl overflow-hidden">
+        <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+          <h3 className="font-semibold text-base text-slate-900 flex items-center gap-2">
+            <PlusCircle className="w-5 h-5 text-blue-600" />
             ثبت اقدام دستی جدید
           </h3>
           <button
+            type="button"
+            aria-label="بستن پنجره ثبت اقدام"
             onClick={onClose}
-            className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+            className="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>

@@ -132,6 +132,26 @@ def jalali_to_gregorian(jy: int, jm: int, jd: int) -> tuple[int, int, int]:
     return gy, gm, gd
 
 
+def is_valid_jalali_date(jy: int, jm: int, jd: int) -> bool:
+    """Strictly validate Jalali year/month/day including leap-year Esfand 30."""
+    if not (1300 <= jy <= 1500) or not (1 <= jm <= 12) or jd < 1:
+        return False
+    if jm <= 6:
+        max_day = 31
+    elif jm <= 11:
+        max_day = 30
+    else:
+        # Round-trip check against exact algorithm: Esfand 30 is valid iff it converts back to (jy, 12, 30)
+        gy, gm, gd = jalali_to_gregorian(jy, 12, 30)
+        try:
+            d = date(gy, gm, gd)
+        except ValueError:
+            return False
+        rt = gregorian_to_jalali(d.year, d.month, d.day)
+        max_day = 30 if rt == (jy, 12, 30) else 29
+    return jd <= max_day
+
+
 def iso_to_jalali_str(iso_date: str, with_year: bool = False) -> str:
     d = date.fromisoformat(iso_date[:10])
     jy, jm, jd = gregorian_to_jalali(d.year, d.month, d.day)
@@ -152,7 +172,7 @@ def weekday_fa(iso_date: str) -> str:
 
 
 def parse_flexible_date(raw: str) -> str | None:
-    """Parse Gregorian (YYYY-MM-DD / YYYY/MM/DD) or Jalali (1404/10/01, 1405-10-05) dates into ISO YYYY-MM-DD."""
+    """Parse Gregorian (YYYY-MM-DD / YYYY/MM/DD) or validated Jalali (1405/10/10) dates into ISO YYYY-MM-DD."""
     s = normalize_persian_text(raw)
     if not s:
         return None
@@ -162,6 +182,8 @@ def parse_flexible_date(raw: str) -> str | None:
     y, mo, da = int(m.group(1)), int(m.group(2)), int(m.group(3))
     try:
         if 1300 <= y <= 1500:
+            if not is_valid_jalali_date(y, mo, da):
+                return None
             gy, gm, gd = jalali_to_gregorian(y, mo, da)
             return date(gy, gm, gd).isoformat()
         if 1990 <= y <= 2100:
@@ -198,7 +220,7 @@ def format_metric_value(value: float, unit: str) -> str:
         num = f"{value:.1f}".rstrip("0").rstrip(".")
         return to_persian_digits(f"{num} روز")
     if unit == "برابر":
-        return to_persian_digits(f"{value:.1f}x")
+        return to_persian_digits(f"{value:.1f} برابر")
     if unit in {"کالا", "قلم کالا", "سفارش", "معامله", "فاکتور", "عدد", "مشتری", "سرنخ"}:
         return to_persian_digits(f"{int(round(value)):,} {unit}")
     if unit in {"امتیاز", "از ۵"}:
@@ -210,9 +232,9 @@ def format_metric_value(value: float, unit: str) -> str:
 def format_percent_signed(pct: float) -> str:
     num = f"{abs(pct):.1f}".rstrip("0").rstrip(".")
     if pct > 0:
-        return to_persian_digits(f"{num}٪+")
+        return to_persian_digits(f"+{num}٪")
     if pct < 0:
-        return to_persian_digits(f"{num}٪-")
+        return to_persian_digits(f"-{num}٪")
     return to_persian_digits("۰٪")
 
 

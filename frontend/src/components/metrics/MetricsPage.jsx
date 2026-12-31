@@ -21,6 +21,7 @@ import {
 } from 'recharts'
 import {
   formatKpiValue,
+  formatShortToman,
   formatSignedPercentFa,
   getStatusMeta,
   toFaDigits,
@@ -270,9 +271,10 @@ export default function MetricsPage({
               <YAxis
                 stroke={isDark ? '#94a3b8' : '#64748b'}
                 fontSize={11}
+                width={68}
                 tickFormatter={(v) =>
                   activeMetric.unit === 'تومان' && Math.abs(v) >= 1_000_000
-                    ? `${toFaDigits((v / 1_000_000).toFixed(0))}M`
+                    ? formatShortToman(v)
                     : toFaDigits(v)
                 }
               />
@@ -326,14 +328,15 @@ export default function MetricsPage({
                 fillOpacity={isDark ? 0.14 : 0.12}
                 isAnimationActive={false}
               />
-              {/* Actual value line with interactive anomaly dots */}
+              {/* Actual value line with interactive anomaly dots (animation disabled for instant tab switching) */}
               <Line
                 type="monotone"
                 dataKey="value"
                 name={activeMetric.title}
-                stroke="#f59e0b"
-                strokeWidth={2.7}
-                activeDot={{ r: 7, fill: '#f59e0b', stroke: '#fff', strokeWidth: 2, cursor: 'pointer' }}
+                stroke="#2563eb"
+                strokeWidth={2.5}
+                isAnimationActive={false}
+                activeDot={{ r: 7, fill: '#2563eb', stroke: '#fff', strokeWidth: 2, cursor: 'pointer' }}
                 dot={(props) => {
                   const { cx, cy, payload } = props
                   if (cx == null || cy == null) return null

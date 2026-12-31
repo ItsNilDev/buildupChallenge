@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react'
+import { api } from '../../api'
 import {
   AlertOctagon,
   AlertTriangle,
@@ -30,14 +31,8 @@ function toFaDigits(value) {
   return String(value).replace(/\d/g, (d) => FA_DIGITS[Number(d)])
 }
 
-async function apiRequest(path, options = {}) {
-  const res = await fetch(path, options)
-  const data = await res.json().catch(() => ({}))
-  if (!res.ok) {
-    throw new Error(data.detail || `خطای سرور (${res.status})`)
-  }
-  return data
-}
+const MAX_CLIENT_FILE_BYTES = 15 * 1024 * 1024
+const ALLOWED_UPLOAD_EXTS = ['.csv', '.xlsx']
 
 const DEFAULT_SAMPLES = [
   {
@@ -133,6 +128,7 @@ export default function DataPrivacyTab({
 
   // Upload & Data Hygiene state
   const [selectedFile, setSelectedFile] = useState(null)
+  const [dragActive, setDragActive] = useState(false)
   const [customWorkspaceName, setCustomWorkspaceName] = useState('')
   const [applyToCurrent, setApplyToCurrent] = useState(false)
   const [uploading, setUploading] = useState(false)
@@ -178,13 +174,12 @@ export default function DataPrivacyTab({
   const [settingsTab, setSettingsTab] = useState('privacy') // 'privacy' | 'import' | 'stress'
 
   const loadSettingsAndPreview = useCallback(async () => {
-    const qs = workspaceId ? `?workspace_id=${encodeURIComponent(workspaceId)}` : ''
     setLoadingPreview(true)
     try {
       const [settingsRes, previewRes, samplesRes] = await Promise.allSettled([
-        apiRequest(`/api/settings${qs}`),
-        apiRequest(`/api/settings/privacy-preview${qs}`),
-        apiRequest('/api/data/samples'),
+        api.getSettings(workspaceId),
+        api.getPrivacyPreview(workspaceId),
+        api.getDataSamples(),
       ])
       if (settingsRes.status === 'fulfilled' && settingsRes.value) {
         const raw = settingsRes.value
@@ -218,23 +213,31 @@ export default function DataPrivacyTab({
     loadSettingsAndPreview()
   }, [loadSettingsAndPreview])
 
+  function validateAndSelectFile(fileObj) {
+    if (!fileObj) return
+    const lower = String(fileObj.name || '').toLowerCase()
+    if (!ALLOWED_UPLOAD_EXTS.some((ext) => lower.endsWith(ext))) {
+      setErrorBanner('فقط فایل‌های با فرمت .csv و .xlsx پشتیبانی می‌شوند.')
+      return
+    }
+    if (fileObj.size > MAX_CLIENT_FILE_BYTES) {
+      setErrorBanner('حجم فایل انتخاب‌شده بیش از سقف مجاز ۱۵ مگابایت است.')
+      return
+    }
+    setErrorBanner('')
+    setSelectedFile(fileObj)
+  }
+
   async function importFileObject(fileObj) {
     if (!fileObj || uploading) return
     setUploading(true)
     setErrorBanner('')
     try {
-      const fd = new FormData()
-      fd.append('file', fileObj)
-      if (customWorkspaceName.trim()) {
-        fd.append('workspace_name', customWorkspaceName.trim())
-      }
-      if (applyToCurrent && workspaceId) {
-        fd.append('apply_to_workspace_id', workspaceId)
-      }
-      const res = await apiRequest('/api/data/import', {
-        method: 'POST',
-        body: fd,
-      })
+      const res = await api.importData(
+        fileObj,
+        customWorkspaceName.trim() || undefined,
+        applyToCurrent && workspaceId ? workspaceId : undefined
+      )
       setImportResult(res)
       triggerRefresh(res)
       if (!applyToCurrent && res?.workspace?.id) {
@@ -280,11 +283,7 @@ export default function DataPrivacyTab({
         drop_percent: Number(simDropPct),
       }
       if (workspaceId) payload.workspace_id = workspaceId
-      const res = await apiRequest('/api/metrics/simulate-anomaly', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      })
+      const res = await api.simulateAnomaly(payload)
       setSimResult({ type: 'simulated', data: res })
       triggerRefresh(res)
       onNotify?.('بحران تستی تزریق شد و کارت اقدام فوری ساخته شد.')
@@ -297,15 +296,11 @@ export default function DataPrivacyTab({
 
   async function handleResetScenario() {
     if (resetLoading) return
+    if (!window.confirm('آیا از بازنشانی داده‌های این سناریو به حالت اولیه مطمئن هستید؟')) return
     setResetLoading(true)
     setErrorBanner('')
     try {
-      const payload = workspaceId ? { workspace_id: workspaceId } : {}
-      const res = await apiRequest('/api/metrics/reset-scenario', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      })
+      const res = await api.resetScenario(workspaceId)
       setSimResult({ type: 'reset', data: res })
       triggerRefresh(res)
       onNotify?.('داده‌های سناریوی دمو به حالت اولیه بازنشانی شد.')
@@ -317,6 +312,7 @@ export default function DataPrivacyTab({
   }
 
   async function handleSaveSettings(nextOverrides = null) {
+    const prevSnapshot = { ...settingsForm }
     const next = nextOverrides ? { ...settingsForm, ...nextOverrides } : settingsForm
     setSettingsForm(next)
     setSavingSettings(true)
@@ -330,38 +326,35 @@ export default function DataPrivacyTab({
         ai_model: next.ai_model,
       }
       if (workspaceId) payload.workspace_id = workspaceId
-      const updated = await apiRequest('/api/settings', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      })
+      const updated = await api.updateSettings(payload)
       setSettingsSavedMsg('تنظیمات ذخیره شد و موتور ریاضی به‌روز گردید.')
       setTimeout(() => setSettingsSavedMsg(''), 3000)
       onSettingsChanged?.(updated)
       triggerRefresh(updated)
 
-      const qs = workspaceId ? `?workspace_id=${encodeURIComponent(workspaceId)}` : ''
-      const preview = await apiRequest(`/api/settings/privacy-preview${qs}`).catch(() => null)
+      const preview = await api.getPrivacyPreview(workspaceId).catch(() => null)
       if (preview) setPrivacyPreview(preview)
     } catch (err) {
+      // Rollback optimistic UI state cleanly so Privacy Shield switch never lies!
+      setSettingsForm(prevSnapshot)
       setErrorBanner(`خطا در ذخیره تنظیمات: ${err.message}`)
     } finally {
       setSavingSettings(false)
     }
   }
 
-  async function handleTestAiConnection(e) {
-    e.preventDefault()
+  async function handleTestAiConnection(e, shouldActivate = false) {
+    if (e?.preventDefault) e.preventDefault()
+    if (aiTesting) return
     setAiTesting(true)
     setAiTestResult(null)
     try {
-      const res = await apiRequest('/api/settings/test-ai', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...aiTestForm, activate: true }),
-      })
+      const res = shouldActivate
+        ? await api.activateAI(aiTestForm)
+        : await api.testAI({ ...aiTestForm, activate: false })
       setAiTestResult(res)
-      if (res?.ok) {
+      if (res?.ok && shouldActivate) {
+        setAiTestForm((prev) => ({ ...prev, api_key: '' }))
         triggerRefresh(res)
         onNotify?.('اتصال زنده AvalAI با موفقیت فعال و در سرور ذخیره شد.')
       }
@@ -483,21 +476,48 @@ export default function DataPrivacyTab({
           ))}
         </div>
 
-        {/* Upload Form */}
+        {/* Upload Form with Real Drag-and-Drop + Client-Side Validation */}
         <form onSubmit={handleFileUploadSubmit} className="space-y-4">
-          <label className="block border-2 border-dashed border-slate-300 hover:border-blue-500 rounded-2xl p-6 text-center cursor-pointer transition bg-slate-50/70 hover:bg-blue-50/30">
+          <label
+            onDragOver={(e) => {
+              e.preventDefault()
+              e.stopPropagation()
+              setDragActive(true)
+            }}
+            onDragLeave={(e) => {
+              e.preventDefault()
+              e.stopPropagation()
+              setDragActive(false)
+            }}
+            onDrop={(e) => {
+              e.preventDefault()
+              e.stopPropagation()
+              setDragActive(false)
+              const dropped = e.dataTransfer?.files?.[0]
+              if (dropped) validateAndSelectFile(dropped)
+            }}
+            className={`block border-2 border-dashed rounded-2xl p-6 text-center cursor-pointer transition ${
+              dragActive
+                ? 'border-blue-600 bg-blue-50/70'
+                : 'border-slate-300 hover:border-blue-500 bg-slate-50/70 hover:bg-blue-50/30'
+            }`}
+          >
             <Upload className="w-7 h-7 text-blue-600 mx-auto mb-2" />
             <p className="text-sm font-bold text-slate-900">
               {selectedFile ? selectedFile.name : 'فایل CSV یا Excel فروش/عملیات خود را اینجا رها کنید یا کلیک کنید'}
             </p>
-            <p className="text-xs text-slate-500 mt-1">
-              پشتیبانی از فایل‌های نامرتب ایرانی (<bdi dir="ltr">.csv, .xlsx, .xls</bdi>) با تاریخ شمسی و اعداد فارسی
+            <p className="text-xs text-slate-600 mt-1">
+              پشتیبانی از فایل‌های نامرتب ایرانی (<bdi dir="ltr">.csv, .xlsx</bdi> · حداکثر ۱۵ مگابایت) با تاریخ شمسی و اعداد فارسی
             </p>
             <input
               type="file"
               className="hidden"
-              accept=".csv,.xlsx,.xls"
-              onChange={(e) => setSelectedFile(e.target.files?.[0] || null)}
+              accept=".csv,.xlsx"
+              onChange={(e) => {
+                const picked = e.target.files?.[0] || null
+                if (picked) validateAndSelectFile(picked)
+                e.target.value = ''
+              }}
             />
           </label>
 
@@ -771,6 +791,7 @@ export default function DataPrivacyTab({
               <button
                 type="button"
                 role="switch"
+                aria-label="فعال‌سازی آگاهی از پنجشنبه و جمعه ایران"
                 aria-checked={settingsForm.iran_weekend_aware}
                 onClick={() => handleSaveSettings({ iran_weekend_aware: !settingsForm.iran_weekend_aware })}
                 className={`w-11 h-6 rounded-full p-0.5 transition shrink-0 cursor-pointer ${
@@ -801,6 +822,7 @@ export default function DataPrivacyTab({
               <button
                 type="button"
                 role="switch"
+                aria-label="فعال‌سازی سپر حریم خصوصی و ناشناس‌سازی خودکار"
                 aria-checked={settingsForm.privacy_masking}
                 onClick={() => handleSaveSettings({ privacy_masking: !settingsForm.privacy_masking })}
                 className={`w-11 h-6 rounded-full p-0.5 transition shrink-0 cursor-pointer ${
@@ -833,6 +855,8 @@ export default function DataPrivacyTab({
             </div>
             <input
               type="range"
+              dir="ltr"
+              aria-label="تنظیم میزان حساسیت تشخیص هشدار"
               min={1.2}
               max={3.0}
               step={0.1}
@@ -840,10 +864,14 @@ export default function DataPrivacyTab({
               onChange={(e) =>
                 setSettingsForm((prev) => ({ ...prev, anomaly_sensitivity: Number(e.target.value) }))
               }
-              className="w-full accent-slate-900 cursor-pointer"
+              className="w-full exec-slider cursor-pointer"
             />
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] text-slate-500">حساس‌تر ← متعادل → سخت‌گیر</span>
+              <div className="flex items-center justify-between flex-1 text-[11px] text-slate-600" dir="ltr">
+                <span>حساس‌تر</span>
+                <span>متعادل</span>
+                <span>سخت‌گیر</span>
+              </div>
               <button
                 type="button"
                 onClick={() => handleSaveSettings()}
@@ -877,7 +905,7 @@ export default function DataPrivacyTab({
               className="text-xs text-slate-600 hover:text-blue-700 font-medium flex items-center gap-1 cursor-pointer"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loadingPreview ? 'animate-spin' : ''}`} />
-              بروزرسانی پیش‌نمایش
+              به‌روزرسانی پیش‌نمایش
             </button>
           </div>
 
@@ -939,10 +967,10 @@ export default function DataPrivacyTab({
           </button>
 
           {showAiTest && (
-            <form onSubmit={handleTestAiConnection} className="pt-3 space-y-3 border-t border-slate-200">
+            <form onSubmit={(e) => handleTestAiConnection(e, false)} className="pt-3 space-y-3 border-t border-slate-200">
               <div className="grid md:grid-cols-3 gap-3">
                 <div>
-                  <label className="block text-[11px] font-medium text-slate-600 mb-1">Base URL</label>
+                  <label className="block text-[11px] font-medium text-slate-600 mb-1">آدرس سرویس (Base URL)</label>
                   <input
                     type="text"
                     dir="ltr"
@@ -962,9 +990,10 @@ export default function DataPrivacyTab({
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-medium text-slate-600 mb-1">API Key (اختیاری برای تست)</label>
+                  <label className="block text-[11px] font-medium text-slate-600 mb-1">کلید API (اختیاری برای تست)</label>
                   <input
                     type="password"
+                    autoComplete="new-password"
                     dir="ltr"
                     placeholder="aa-..."
                     value={aiTestForm.api_key}
@@ -974,21 +1003,30 @@ export default function DataPrivacyTab({
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-3">
+              <div className="flex flex-wrap items-center gap-2.5">
                 <button
                   type="submit"
                   disabled={aiTesting}
+                  className="px-4 py-2 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-slate-800 font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+                >
+                  {aiTesting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  فقط تست اتصال
+                </button>
+                <button
+                  type="button"
+                  disabled={aiTesting}
+                  onClick={() => handleTestAiConnection(null, true)}
                   className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer"
                 >
                   {aiTesting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                  اتصال و فعال‌سازی زنده AvalAI
+                  ذخیره و فعال‌سازی زنده AvalAI
                 </button>
                 {aiTestResult && (
                   <span
                     className={`text-xs font-bold ${aiTestResult.ok ? 'text-emerald-700' : 'text-red-700'}`}
                   >
                     {aiTestResult.ok
-                      ? `متصل شد (${aiTestResult.latency_ms ?? '—'}ms): ${aiTestResult.reply || 'OK'}`
+                      ? `متصل شد (${toFaDigits(aiTestResult.latency_ms ?? '—')} میلی‌ثانیه): ${aiTestResult.reply || 'موفق'}`
                       : `خطا / Fallback فعال: ${aiTestResult.detail || 'عدم اتصال'}`}
                   </span>
                 )}

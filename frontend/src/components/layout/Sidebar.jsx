@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react'
 import { toFaDigits } from '../../utils/format'
+import { useModalBehavior } from '../../utils/useModalBehavior'
 
 // Calm Mercury/Stripe-grade navigation: 7 clean core destinations (secondary tools grouped inside tabs)
 const PRIMARY_NAV = [
@@ -41,6 +42,7 @@ export default function Sidebar({
   onBackToLanding,
 }) {
   const isLiveAI = aiStatus?.mode === 'live'
+  useModalBehavior(mobileOpen, onCloseMobile)
 
   const counts = {
     unread: unreadCount,
@@ -98,7 +100,7 @@ export default function Sidebar({
             onCloseMobile()
             onBackToLanding?.()
           }}
-          title="بازگشت به صفحه معرفی مدیر‌یار"
+          title="بازگشت به صفحه معرفی مدیریار"
           className="flex items-center gap-3 min-w-0 text-start rounded-lg hover:opacity-90 transition-opacity cursor-pointer"
         >
           <div className="w-8 h-8 rounded-lg bg-white/[0.08] border border-white/[0.1] text-white flex items-center justify-center shrink-0">
@@ -115,7 +117,7 @@ export default function Sidebar({
           </div>
           <div className="min-w-0">
             <div className="text-[15px] font-semibold text-white leading-tight truncate">
-              مدیر‌یار
+              مدیریار
             </div>
             <div className="text-[11.5px] text-slate-400 leading-tight mt-0.5 truncate">
               دستیار هوشمند مدیریت
@@ -144,7 +146,7 @@ export default function Sidebar({
       </div>
 
       {/* Navigation */}
-      <nav className="flex-1 overflow-y-auto px-3 py-2 space-y-0.5" aria-label="منوی اصلی مدیر‌یار">
+      <nav className="flex-1 overflow-y-auto px-3 py-2 space-y-0.5" aria-label="منوی اصلی مدیریار">
         {PRIMARY_NAV.map(renderNavButton)}
       </nav>
 
@@ -193,7 +195,12 @@ export default function Sidebar({
       </aside>
 
       {mobileOpen && (
-        <div className="no-print lg:hidden fixed inset-0 z-50 flex">
+        <div
+          className="no-print lg:hidden fixed inset-0 z-50 flex"
+          role="dialog"
+          aria-modal="true"
+          aria-label="منوی ناوبری مدیریار"
+        >
           <div
             className="fixed inset-0 bg-slate-950/50 backdrop-blur-[2px]"
             onClick={onCloseMobile}

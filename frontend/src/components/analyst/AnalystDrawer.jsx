@@ -18,6 +18,12 @@ import {
   X,
 } from 'lucide-react'
 import { copyToClipboard, toFaDigits } from '../../utils/format'
+import { useModalBehavior } from '../../utils/useModalBehavior'
+
+const SAFE_MD_COMPONENTS = {
+  img: () => null,
+  a: ({ node, ...props }) => <a {...props} target="_blank" rel="noopener noreferrer" />,
+}
 
 const FAST_MODELS = [
   { id: 'gpt-6.1-terra', label: 'gpt-6.1-terra (پیش‌فرض · سریع)' },
@@ -30,6 +36,8 @@ const FAST_MODELS = [
 export default function AnalystDrawer({
   open,
   workspaceId,
+  contextScope = 'auto',
+  contextName = '',
   overview,
   aiStatus,
   focusedKpi,
@@ -56,6 +64,21 @@ export default function AnalystDrawer({
   const endRef = useRef(null)
   const recognitionRef = useRef(null)
   const lastAutoAskedRef = useRef(null)
+  const queuedAutoAskRef = useRef(null)
+
+  useModalBehavior(open, onClose)
+
+  // Stop active voice recognition immediately when drawer closes (prevents microphone leak!)
+  useEffect(() => {
+    if (!open && recognitionRef.current) {
+      try {
+        recognitionRef.current.stop()
+      } catch {
+        // ignore
+      }
+      setListening(false)
+    }
+  }, [open])
 
   useEffect(() => {
     if (aiStatus?.model && FAST_MODELS.some((m) => m.id === aiStatus.model)) {
@@ -86,8 +109,21 @@ export default function AnalystDrawer({
     const customPrompt =
       focusedKpi.prompt ||
       `علت تغییر شاخص «${focusedKpi.title}» چیست و بهترین اقدام فوری کدام است؟`
-    handleAsk(customPrompt, focusedKpi.kpiKey ?? focusedKpi.key ?? null)
-  }, [open, focusedKpi])
+    const kpiOverride = focusedKpi.kpiKey ?? focusedKpi.key ?? null
+    if (loading) {
+      queuedAutoAskRef.current = { prompt: customPrompt, kpiOverride }
+      return
+    }
+    handleAsk(customPrompt, kpiOverride)
+  }, [open, focusedKpi, loading])
+
+  useEffect(() => {
+    if (!loading && open && queuedAutoAskRef.current) {
+      const next = queuedAutoAskRef.current
+      queuedAutoAskRef.current = null
+      handleAsk(next.prompt, next.kpiOverride)
+    }
+  }, [loading, open])
 
   useEffect(() => {
     return () => {
@@ -155,8 +191,12 @@ export default function AnalystDrawer({
   }
 
   async function handleAddAction(msgId, actionObj) {
-    await onAddProposedAction({ ...actionObj, workspace_id: workspaceId })
-    setAddedIds((prev) => ({ ...prev, [msgId]: true }))
+    try {
+      await onAddProposedAction({ ...actionObj, workspace_id: workspaceId })
+      setAddedIds((prev) => ({ ...prev, [msgId]: true }))
+    } catch {
+      // toast already shown by parent
+    }
   }
 
   async function handleCopyDraft(msgId, draftText) {
@@ -195,7 +235,12 @@ export default function AnalystDrawer({
   if (!open) return null
 
   return (
-    <div className="no-print fixed inset-0 z-50 flex justify-end">
+    <div
+      className="no-print fixed inset-0 z-50 flex justify-end"
+      role="dialog"
+      aria-modal="true"
+      aria-label="تحلیلگر هوشمند مدیریار"
+    >
       <div
         className="fixed inset-0 bg-slate-950/45 backdrop-blur-[2px]"
         onClick={onClose}
@@ -214,7 +259,9 @@ export default function AnalystDrawer({
                   تحلیلگر هوشمند مدیریار
                 </h3>
                 <p className="text-[12px] text-slate-500 mt-0.5">
-                  متصل به فروش، چک‌ها، انبار، مرسولات ۳۱ استان و شاخص‌های کلیدی
+                  {contextName
+                    ? `زمینه فعال: ${contextName} (${contextScope === 'ops' ? 'داده عملیاتی زنده' : 'شاخص‌های سناریو'})`
+                    : 'متصل به داده‌های تاییدشده کسب‌وکار'}
                 </p>
               </div>
             </div>
@@ -307,6 +354,7 @@ export default function AnalystDrawer({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <input
                   type="password"
+                  autoComplete="new-password"
                   dir="ltr"
                   value={apiKeyInput}
                   onChange={(e) => setApiKeyInput(e.target.value)}
@@ -410,7 +458,9 @@ export default function AnalystDrawer({
                     <p className="m-0">{m.content}</p>
                   ) : (
                     <div className="markdown-body">
-                      <ReactMarkdown>{m.content || m.answer || ''}</ReactMarkdown>
+                      <ReactMarkdown components={SAFE_MD_COMPONENTS}>
+                        {m.content || m.answer || ''}
+                      </ReactMarkdown>
                     </div>
                   )}
 

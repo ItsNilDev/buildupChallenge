@@ -13,7 +13,7 @@ if errorlevel 1 (
 )
 
 echo [2/3] Starting unified server on port 8000...
-start "BuildUp Unified Server (8000)" cmd /k "cd /d "%~dp0backend" && .venv\Scripts\uvicorn.exe app.main:app --host 0.0.0.0 --port 8000"
+start "BuildUp Unified Server (8000)" cmd /k "cd /d "%~dp0backend" && .venv\Scripts\uvicorn.exe app.main:app --host 127.0.0.1 --port 8000"
 timeout /t 2 /nobreak >nul
 
 echo [3/3] Opening temporary Cloudflare public HTTPS link...

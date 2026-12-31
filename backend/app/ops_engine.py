@@ -5,12 +5,15 @@ from __future__ import annotations
 import io
 import json
 import math
+import threading
 from collections import Counter
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import pandas as pd
+
+from . import db
 
 
 BUSINESS_NAME = "فروشگاه و پخش لوازم دیجیتال آوا"
@@ -285,7 +288,7 @@ def _extract_logistics_causes(notes: list[str], carriers: list[str], returned_co
             continue
         norm = _normalize_persian(raw)
         matched = False
-        if "هاب جنوب" in norm or ("توقف" in norm and "72" in norm or "۷۲" in raw):
+        if "هاب جنوب" in norm or ("توقف" in norm and ("72" in norm or "۷۲" in raw)):
             _add("توقف بیش از ۷۲ ساعت مرسولات در هاب جنوب تیپاکس")
             matched = True
         if "گرما" in norm or "بسته بندی" in norm or "بسته‌بندی" in raw:
@@ -335,6 +338,7 @@ class BusinessEngine:
 
     def __init__(self, data_dir: str | Path) -> None:
         self.data_dir = Path(data_dir)
+        self._lock = threading.RLock()
         self.sales_df: pd.DataFrame = pd.DataFrame()
         self.inventory_df: pd.DataFrame = pd.DataFrame()
         self.checks_df: pd.DataFrame = pd.DataFrame()
@@ -347,7 +351,156 @@ class BusinessEngine:
         self._sim_seq: int = 1
         self._msg_seq: int = 1
         self._entry_seq: int = 1
-        self.reset()
+        self._init_from_csv()
+
+    def _init_from_csv(self) -> None:
+        with self._lock:
+            self._load_dataframes()
+            self.completed_actions = {}
+            self._sim_seq = 1
+            self._entry_seq = 1
+            self.event_log = [
+                {
+                    "time": "۰۸:۳۰",
+                    "message": "همگام‌سازی خودکار با ساختار داده حسابفا و سامانه ارسال ایران انجام شد (۵ جدول بارگذاری و تحلیل شد).",
+                }
+            ]
+            self._seed_initial_messages()
+
+    def _df_to_records(self, df: pd.DataFrame) -> list[dict[str, Any]]:
+        out: list[dict[str, Any]] = []
+        for rec in df.to_dict(orient="records"):
+            clean: dict[str, Any] = {}
+            for k, v in rec.items():
+                if isinstance(v, (date, datetime)):
+                    clean[k] = v.isoformat()
+                elif pd.isna(v):
+                    clean[k] = None
+                else:
+                    clean[k] = v
+            out.append(clean)
+        return out
+
+    def _save_state(self) -> None:
+        try:
+            payload = {
+                "sales": self._df_to_records(self.sales_df),
+                "inventory": self._df_to_records(self.inventory_df),
+                "checks": self._df_to_records(self.checks_df),
+                "customers": self._df_to_records(self.customers_df),
+                "shipments": self._df_to_records(self.shipments_df),
+                "completed_actions": self.completed_actions,
+                "event_log": self.event_log,
+                "messages": self.messages,
+                "_sim_seq": self._sim_seq,
+                "_msg_seq": self._msg_seq,
+                "_entry_seq": self._entry_seq,
+            }
+            db.save_ops_snapshot("ops_ava", payload)
+        except Exception:
+            pass
+
+    def try_restore_state(self) -> bool:
+        with self._lock:
+            snap = db.load_ops_snapshot("ops_ava")
+            if not snap or not isinstance(snap.get("sales"), list):
+                return False
+            try:
+                sales_df = pd.DataFrame(snap["sales"])
+                sales_df["date"] = pd.to_datetime(sales_df["date"]).dt.date
+                sales_df["due_date"] = pd.to_datetime(sales_df["due_date"], errors="coerce").dt.date
+                sales_df["qty"] = sales_df["qty"].astype(int)
+                sales_df["unit_price"] = sales_df["unit_price"].astype(int)
+                sales_df["cost_price"] = sales_df["cost_price"].astype(int)
+                sales_df["status"] = sales_df["status"].astype(str).str.strip().str.lower()
+                sales_df["return_reason"] = sales_df["return_reason"].fillna("").astype(str).str.strip()
+
+                inv_df = pd.DataFrame(snap["inventory"])
+                inv_df["stock_qty"] = inv_df["stock_qty"].astype(int)
+                inv_df["lead_time_days"] = inv_df["lead_time_days"].astype(int)
+                inv_df["last_sold_date"] = pd.to_datetime(inv_df["last_sold_date"]).dt.date
+
+                chk_df = pd.DataFrame(snap["checks"])
+                chk_df["amount"] = chk_df["amount"].astype(int)
+                chk_df["due_date"] = pd.to_datetime(chk_df["due_date"]).dt.date
+                chk_df["type"] = chk_df["type"].astype(str).str.strip().str.lower()
+                chk_df["status"] = chk_df["status"].astype(str).str.strip().str.lower()
+
+                cust_df = pd.DataFrame(snap["customers"])
+                cust_df["avg_order_cycle_days"] = cust_df["avg_order_cycle_days"].astype(int)
+                cust_df["last_order_date"] = pd.to_datetime(cust_df["last_order_date"]).dt.date
+                cust_df["tier"] = cust_df["tier"].astype(str).str.strip()
+
+                shp_df = pd.DataFrame(snap["shipments"])
+                if not shp_df.empty:
+                    shp_df["date"] = pd.to_datetime(shp_df["date"]).dt.date
+                    shp_df["value_toman"] = shp_df["value_toman"].astype(int)
+                    shp_df["eta_days"] = shp_df["eta_days"].astype(int)
+                    shp_df["elapsed_days"] = shp_df["elapsed_days"].astype(int)
+                    shp_df["weight_kg"] = shp_df["weight_kg"].astype(float)
+                    shp_df["package_count"] = shp_df["package_count"].astype(int)
+                    shp_df["shipping_cost"] = shp_df["shipping_cost"].astype(int)
+
+                self.sales_df = sales_df
+                self.inventory_df = inv_df
+                self.checks_df = chk_df
+                self.customers_df = cust_df
+                self.shipments_df = shp_df
+                self.completed_actions = dict(snap.get("completed_actions") or {})
+                self.event_log = list(snap.get("event_log") or [])
+                self.messages = list(snap.get("messages") or [])
+                self._sim_seq = int(snap.get("_sim_seq", 1))
+                self._msg_seq = int(snap.get("_msg_seq", 1))
+                self._entry_seq = int(snap.get("_entry_seq", 1))
+                return True
+            except Exception:
+                return False
+
+    def _adjust_bank_balance(self, delta: int, counterparty: str = "تعدیل حساب بانکی") -> int:
+        """Adjust active bank balance accurately WITHOUT silently clamping deficits to 0."""
+        bmask = (self.checks_df["type"] == "bank_balance") & (self.checks_df["status"] == "active")
+        if bmask.any():
+            bidx = self.checks_df[bmask].index[0]
+            new_bal = int(self.checks_df.loc[bidx, "amount"]) + int(delta)
+            self.checks_df.loc[bidx, "amount"] = new_bal
+            return new_bal
+        new_bal = int(delta)
+        self.checks_df = pd.concat(
+            [
+                self.checks_df,
+                pd.DataFrame(
+                    [
+                        {
+                            "id": f"CF-BANK-{self._entry_seq:03d}",
+                            "type": "bank_balance",
+                            "amount": new_bal,
+                            "due_date": REFERENCE_DATE,
+                            "counterparty": counterparty,
+                            "status": "active",
+                        }
+                    ]
+                ),
+            ],
+            ignore_index=True,
+        )
+        return new_bal
+
+    def get_pii_entities(self) -> list[tuple[str, str, str]]:
+        """Collect operational company, customer, and counterparty PII for Privacy Shield."""
+        with self._lock:
+            entities: list[tuple[str, str, str]] = [("کسب‌وکار", BUSINESS_NAME, "ORG")]
+            for _, r in self.customers_df.iterrows():
+                cname = str(r.get("name") or "").strip()
+                cphone = str(r.get("phone") or "").strip()
+                if cname:
+                    entities.append(("مشتری", cname, "CUST"))
+                if cphone:
+                    entities.append(("تلفن مشتری", cphone, "PHONE"))
+            for _, r in self.checks_df.iterrows():
+                cp = str(r.get("counterparty") or "").strip()
+                if cp:
+                    entities.append(("طرف حساب", cp, "PARTY"))
+            return entities
 
     def _load_dataframes(self) -> None:
         sales_path = self.data_dir / "sales_invoices.csv"
@@ -529,19 +682,11 @@ class BusinessEngine:
             )
 
     def reset(self) -> dict[str, Any]:
-        """Reload initial Hesabfa & logistics sample datasets and clear transient state."""
-        self._load_dataframes()
-        self.completed_actions = {}
-        self._sim_seq = 1
-        self._entry_seq = 1
-        self.event_log = [
-            {
-                "time": "۰۸:۳۰",
-                "message": "همگام‌سازی خودکار با ساختار داده حسابفا و سامانه ارسال ایران انجام شد (۵ جدول بارگذاری و تحلیل شد).",
-            }
-        ]
-        self._seed_initial_messages()
-        return self.get_dashboard(role="ceo")
+        """Reload initial Hesabfa & logistics sample datasets and clear persisted transient state."""
+        with self._lock:
+            db.delete_ops_snapshot("ops_ava")
+            self._init_from_csv()
+            return self.get_dashboard(role="ceo")
 
     # ------------------------------------------------------------------
     # Logistics & Shipments Analytics
@@ -556,10 +701,13 @@ class BusinessEngine:
         issue = int((df["status"] == "issue").sum()) if total else 0
         returned = int((df["status"] == "returned").sum()) if total else 0
 
+        # Exclude undelivered in_transit shipments from on-time delivery rate
+        evaluated_ship = df[df["status"] != "in_transit"] if total else df
+        eval_count = int(len(evaluated_ship))
         on_time_count = int(
-            df[df["status"].isin(["delivered", "in_transit"]) & (df["elapsed_days"] <= df["eta_days"])].shape[0]
-        ) if total else 0
-        on_time_rate_pct = round((float(on_time_count) / float(total)) * 100.0, 1) if total > 0 else 100.0
+            evaluated_ship[(evaluated_ship["status"] == "delivered") & (evaluated_ship["elapsed_days"] <= evaluated_ship["eta_days"])].shape[0]
+        ) if eval_count else 0
+        on_time_rate_pct = round((float(on_time_count) / float(eval_count)) * 100.0, 1) if eval_count > 0 else 100.0
         avg_delivery_days = round(float(df["elapsed_days"].mean()), 1) if total > 0 else 0.0
 
         summary = {
@@ -829,14 +977,14 @@ class BusinessEngine:
 
         week_gross_profit = int(week_non_ret["line_margin"].sum())
         week_return_value = int(week_ret["line_total"].sum())
-        week_return_loss = int(week_ret["line_margin"].sum())
         weekly_fixed_opex = 14_000_000
-        estimated_net_profit_week = int(week_gross_profit - week_return_loss - weekly_fixed_opex)
+        # week_gross_profit already excludes returned invoices; do NOT double-subtract week_return_loss!
+        estimated_net_profit_week = int(week_gross_profit - weekly_fixed_opex)
 
         denom_value = week_sales + week_return_value
         return_rate_pct = round((float(week_return_value) / float(denom_value)) * 100.0, 1) if denom_value > 0 else 0.0
 
-        # Cashflow & Checks
+        # Cashflow & Checks (include BOTH overdue unpaid payable checks and checks due within 7 days!)
         bank_balance = int(
             checks.loc[(checks["type"] == "bank_balance") & (checks["status"] == "active"), "amount"].sum()
         )
@@ -844,7 +992,6 @@ class BusinessEngine:
         upcoming_payable_df = checks[
             (checks["type"] == "payable_check")
             & (checks["status"] == "pending")
-            & (checks["due_date"] >= REFERENCE_DATE)
             & (checks["due_date"] <= seven_days_horizon)
         ].sort_values("due_date")
         upcoming_checks_7d = int(upcoming_payable_df["amount"].sum())
@@ -859,7 +1006,6 @@ class BusinessEngine:
         upcoming_receivable_df = checks[
             (checks["type"] == "receivable_check")
             & (checks["status"] == "pending")
-            & (checks["due_date"] >= REFERENCE_DATE)
             & (checks["due_date"] <= seven_days_horizon)
         ]
         upcoming_receivables_7d = int(upcoming_receivable_df["amount"].sum())
@@ -1086,17 +1232,23 @@ class BusinessEngine:
             top_seller_rev = int(rev_by_prod.iloc[0])
             top_seller_name = str(prod_map.get(top_pid, {}).get("name", top_pid))
 
-        # VIP Customer Churn Risk (>40 days since last order)
+        # VIP Customer Churn Risk (>40 days since last order), valuing from actual historical sales
+        cust_avg_order = non_returned.groupby("customer_id")["line_total"].mean().to_dict() if not non_returned.empty else {}
         churn_customers: list[dict[str, Any]] = []
         for _, row in customers.iterrows():
             tier = str(row["tier"])
             days_inactive = int((REFERENCE_DATE - row["last_order_date"]).days)
-            avg_cycle = int(row["avg_order_cycle_days"])
+            avg_cycle = max(7, int(row["avg_order_cycle_days"]))
+            cid_s = str(row["customer_id"])
             if tier.upper() == "VIP" and days_inactive > 40:
-                est_monthly_val = 28_000_000 if avg_cycle <= 18 else 24_000_000
+                hist_avg = float(cust_avg_order.get(cid_s, 0.0))
+                if hist_avg > 0:
+                    est_monthly_val = int(round(hist_avg * (30.0 / float(avg_cycle))))
+                else:
+                    est_monthly_val = 20_000_000
                 churn_customers.append(
                     {
-                        "customer_id": str(row["customer_id"]),
+                        "customer_id": cid_s,
                         "name": str(row["name"]),
                         "phone": str(row["phone"]),
                         "days_inactive": days_inactive,
@@ -1128,8 +1280,11 @@ class BusinessEngine:
         # Health Scores (0..100)
         cf_score = 95.0
         if cash_deficit > 0:
-            deficit_ratio = float(cash_deficit) / float(max(1, bank_balance))
+            denom_cf = float(max(1, abs(bank_balance), upcoming_checks_7d))
+            deficit_ratio = float(cash_deficit) / denom_cf
             cf_score -= min(70.0, deficit_ratio * 45.0 + 20.0)
+        if bank_balance < 0:
+            cf_score -= 15.0
         if overdue_receivables > 0:
             cf_score -= min(18.0, (float(overdue_receivables) / 10_000_000.0) * 1.9)
         cashflow_health = _clamp(cf_score, 5, 100)
@@ -1683,34 +1838,67 @@ class BusinessEngine:
             top_risk = "ریسک بحرانی فعال ثبت نشده است."
 
         if role == "finance":
-            headline = f"نقدینگی {_to_persian_digits(str(health['cashflow']))}/۱۰۰ — اولویت: پوشش کسری {_fmt_million(meta['cash_deficit'])}"
+            if meta["cash_deficit"] > 0:
+                headline = f"نقدینگی {_to_persian_digits(str(health['cashflow']))}/۱۰۰ — اولویت: پوشش کسری {_fmt_million(meta['cash_deficit'])}"
+            else:
+                headline = f"نقدینگی {_to_persian_digits(str(health['cashflow']))}/۱۰۰ — وضعیت پوشش چک‌های ۷ روز آینده پایدار است"
             summary_lines = [
-                f"بانک {_fmt_million(kpis['bank_balance'])} در برابر {_fmt_million(kpis['upcoming_checks_7d'])} چک ۷ روزه",
+                f"بانک {_fmt_million(kpis['bank_balance'])} در برابر {_fmt_million(kpis['upcoming_checks_7d'])} چک ۷ روزه/معوق",
                 f"{_fmt_million(kpis['overdue_receivables'])} مطالبه معوق نزد {_to_persian_digits(str(len(meta['overdue_debtors'])))} مشتری عمده",
                 f"سود خالص تخمینی هفته: {_fmt_million(kpis['estimated_net_profit_week'])}",
             ]
         elif role == "inventory":
-            top_low_name = meta["low_stock_items"][0]["name"] if meta["low_stock_items"] else "کالای پرفروش"
             frozen_total = int(sum(x["frozen_capital"] for x in meta["dead_stock_items"]))
-            headline = f"انبار {_to_persian_digits(str(health['inventory']))}/۱۰۰ — {_to_persian_digits(str(kpis['low_stock_count']))} کالا در خطر اتمام"
+            if meta["low_stock_items"]:
+                top_low_name = meta["low_stock_items"][0]["name"]
+                headline = f"انبار {_to_persian_digits(str(health['inventory']))}/۱۰۰ — {_to_persian_digits(str(kpis['low_stock_count']))} کالا در خطر اتمام"
+                first_inv_line = f"فوری‌ترین سفارش خرید (PO): «{top_low_name}»"
+            else:
+                headline = f"انبار {_to_persian_digits(str(health['inventory']))}/۱۰۰ — تمام کالاها در محدوده ایمن موجودی هستند"
+                first_inv_line = "هیچ کالایی در آستانه اتمام موجودی نیست"
+            top_ret_line = (
+                f"کنترل کیفیت ضروری: «{meta['product_returns'][0]['name']}» ({_to_persian_digits(str(meta['product_returns'][0]['return_rate_pct']))}٪ مرجوعی)"
+                if meta["product_returns"]
+                else "نرخ مرجوعی کالاها در محدوده نرمال قرار دارد"
+            )
             summary_lines = [
-                f"فوری‌ترین سفارش خرید (PO): «{top_low_name}»",
+                first_inv_line,
                 f"{_to_persian_digits(str(len(meta['dead_stock_items'])))} کالای راکد ({_fmt_million(frozen_total)} سرمایه قفل‌شده)",
-                "لزوم تست کابل هدفون‌های X-Pro پیش از ارسال",
+                top_ret_line,
             ]
         elif role == "logistics":
-            headline = f"ارسال ایران {_to_persian_digits(str(health['logistics']))}/۱۰۰ — نرخ به‌موقع {_to_persian_digits(str(ship_sum['on_time_rate_pct']))}٪"
+            diags = computed["shipments"]["bottleneck_diagnoses"]
+            headline = f"ارسال ایران {_to_persian_digits(str(health['logistics']))}/۱۰۰ — نرخ تحویل به‌موقع {_to_persian_digits(str(ship_sum['on_time_rate_pct']))}٪"
+            if diags:
+                top_bns = " و ".join(f"{d['city']} ({d['province']})" for d in diags[:2])
+                bn_line = f"گلوگاه‌های فعال: {top_bns}"
+            else:
+                bn_line = "گلوگاه بحرانی فعال در مسیرهای استانی ثبت نشده است"
             summary_lines = [
                 f"{_to_persian_digits(str(ship_sum['delayed'] + ship_sum['issue']))} مرسوله تأخیری/مشکل‌دار و {_to_persian_digits(str(ship_sum['returned']))} مرجوعی از {_to_persian_digits(str(ship_sum['total']))} بار",
-                "گلوگاه اصلی: اهواز (تیپاکس) و تبریز (کدپستی پست)",
+                bn_line,
                 f"میانگین زمان ارسال کشوری: {_to_persian_digits(str(ship_sum['avg_delivery_days']))} روز",
             ]
         else:
+            open_urgent_axes = len(
+                [a for a in computed["actions"] if a["status"] != "done" and a["priority"] in ("P0", "P1")]
+            )
             status_word = "نیازمند اقدام فوری" if health["overall"] < 65 else ("قابل‌قبول با هشدار" if health["overall"] < 80 else "پایدار")
-            headline = f"وضعیت امروز: {status_word} ({_to_persian_digits(str(health['overall']))}/۱۰۰) — ۳ محور فوری نیاز به تصمیم دارد"
+            axes_clause = (
+                f"{_to_persian_digits(str(open_urgent_axes))} محور فوری نیاز به تصمیم دارد"
+                if open_urgent_axes > 0
+                else "محور بحرانی باز وجود ندارد"
+            )
+            headline = f"وضعیت امروز: {status_word} ({_to_persian_digits(str(health['overall']))}/۱۰۰) — {axes_clause}"
+            if meta["cash_deficit"] > 0:
+                d_val = meta["nearest_check_days"]
+                when_txt = "سررسید گذشته" if (d_val is not None and d_val < 0) else f"تا {_to_persian_digits(str(d_val if d_val is not None else 7))} روز آینده"
+                cf_line = f"کسری نقدینگی {_fmt_million(meta['cash_deficit'])} ({when_txt}) · مطالبات معوق {_fmt_million(kpis['overdue_receivables'])}"
+            else:
+                cf_line = f"تراز نقدینگی پایدار (مانده بانک {_fmt_million(kpis['bank_balance'])}) · مطالبات معوق {_fmt_million(kpis['overdue_receivables'])}"
             summary_lines = [
                 f"فروش هفته {_fmt_million(kpis['week_sales'])} · سود خالص تخمینی {_fmt_million(kpis['estimated_net_profit_week'])}",
-                f"کسری نقدینگی {_fmt_million(meta['cash_deficit'])} تا ۳ روز آینده · مطالبات معوق {_fmt_million(kpis['overdue_receivables'])}",
+                cf_line,
                 f"{_to_persian_digits(str(kpis['low_stock_count']))} کالای کم‌موجودی · {_to_persian_digits(str(ship_sum['delayed'] + ship_sum['issue']))} مرسوله معطل استانی",
             ]
 
@@ -1726,56 +1914,59 @@ class BusinessEngine:
     # ------------------------------------------------------------------
 
     def get_dashboard(self, role: str = "ceo") -> dict[str, Any]:
-        role_norm = (role or "ceo").strip().lower()
-        if role_norm not in VALID_ROLES:
-            raise ValueError(f"Invalid role '{role}'. Expected one of {sorted(VALID_ROLES)}.")
+        with self._lock:
+            role_norm = (role or "ceo").strip().lower()
+            if role_norm not in VALID_ROLES:
+                raise ValueError(f"Invalid role '{role}'. Expected one of {sorted(VALID_ROLES)}.")
 
-        computed = self._compute_analytics()
-        alerts = computed["alerts"]
-        actions = computed["actions"]
+            computed = self._compute_analytics()
+            alerts = computed["alerts"]
+            actions = computed["actions"]
 
-        if role_norm in ("finance", "inventory", "logistics"):
-            alerts = [a for a in alerts if a["department"] == role_norm]
-            actions = [a for a in actions if a["department"] == role_norm]
+            if role_norm in ("finance", "inventory", "logistics"):
+                alerts = [a for a in alerts if a["department"] == role_norm]
+                actions = [a for a in actions if a["department"] == role_norm]
 
-        morning_brief = self._build_morning_brief(role_norm, computed)
-        unread_count = int(sum(1 for m in self.messages if not m["read"]))
+            morning_brief = self._build_morning_brief(role_norm, computed)
+            unread_count = int(sum(1 for m in self.messages if not m["read"]))
 
-        return {
-            "business_name": BUSINESS_NAME,
-            "report_date_jalali": REPORT_DATE_JALALI,
-            "role": role_norm,
-            "health": computed["health"],
-            "kpis": computed["kpis"],
-            "morning_brief": morning_brief,
-            "charts": computed["charts"],
-            "alerts": alerts,
-            "actions": actions,
-            "messages": [dict(m) for m in self.messages],
-            "unread_messages_count": unread_count,
-            "shipments": computed["shipments"],
-            "records": computed["records"],
-            "settings": {
-                "hesabfa_mode": "sample_sync",
-                "telegram_enabled": False,
-                "telegram_status_label": "فاز ۲ — فعلاً غیرفعال (ذخیره‌شده برای مرحله بعد)",
-            },
-            "event_log": list(self.event_log),
-        }
+            return {
+                "business_name": BUSINESS_NAME,
+                "report_date_jalali": REPORT_DATE_JALALI,
+                "role": role_norm,
+                "health": computed["health"],
+                "kpis": computed["kpis"],
+                "morning_brief": morning_brief,
+                "charts": computed["charts"],
+                "alerts": alerts,
+                "actions": actions,
+                "messages": [dict(m) for m in self.messages],
+                "unread_messages_count": unread_count,
+                "shipments": computed["shipments"],
+                "records": computed["records"],
+                "settings": {
+                    "hesabfa_mode": "sample_sync",
+                    "telegram_enabled": False,
+                    "telegram_status_label": "فاز ۲ — فعلاً غیرفعال (ذخیره‌شده برای مرحله بعد)",
+                },
+                "event_log": list(self.event_log),
+            }
 
     def execute_action(self, action_id: str, note: str = "") -> dict[str, Any]:
-        computed = self._compute_analytics()
-        action_lookup = {a["id"]: a for a in computed["actions"]}
-        if action_id not in action_lookup:
-            raise KeyError(f"Action '{action_id}' not found.")
+        with self._lock:
+            computed = self._compute_analytics()
+            action_lookup = {a["id"]: a for a in computed["actions"]}
+            if action_id not in action_lookup:
+                raise KeyError(f"Action '{action_id}' not found.")
 
-        action_obj = action_lookup[action_id]
-        clean_note = (note or "").strip()
-        self.completed_actions[action_id] = clean_note
+            action_obj = action_lookup[action_id]
+            clean_note = (note or "").strip()
+            self.completed_actions[action_id] = clean_note
 
-        note_suffix = f" (یادداشت: {clean_note})" if clean_note else ""
-        self._log_event(f"اقدام «{action_obj['title']}» توسط مدیر تأیید و اجرا شد{note_suffix}.")
-        return self.get_dashboard(role="ceo")
+            note_suffix = f" (یادداشت: {clean_note})" if clean_note else ""
+            self._log_event(f"اقدام «{action_obj['title']}» توسط مدیر تأیید و اجرا شد{note_suffix}.")
+            self._save_state()
+            return self.get_dashboard(role="ceo")
 
     # ------------------------------------------------------------------
     # Live Interactive Data Entry & Operational Mutations (V2)
@@ -1847,7 +2038,10 @@ class BusinessEngine:
         )
         self.sales_df = pd.concat([self.sales_df, new_row], ignore_index=True)
 
-        # Deduct stock if paid/unpaid
+        # Double-entry inventory & cash reconciliation:
+        # - paid: deduct stock + credit bank_balance
+        # - unpaid: deduct stock (receivable tracked on invoice)
+        # - returned: restore stock + deduct refund from bank_balance
         new_stock: int | None = None
         if st in ("paid", "unpaid"):
             if imask.any():
@@ -1857,6 +2051,15 @@ class BusinessEngine:
                 self.inventory_df.loc[imask, "last_sold_date"] = anchor_date
             if cmask.any():
                 self.customers_df.loc[cmask, "last_order_date"] = anchor_date
+            if st == "paid" and line_total > 0:
+                self._adjust_bank_balance(line_total, counterparty=f"فروش نقدی {inv_id}")
+        elif st == "returned":
+            if imask.any():
+                cur_stock = int(self.inventory_df.loc[imask, "stock_qty"].iloc[0])
+                new_stock = cur_stock + qty_int
+                self.inventory_df.loc[imask, "stock_qty"] = new_stock
+            if line_total > 0:
+                self._adjust_bank_balance(-line_total, counterparty=f"استرداد مرجوعی {inv_id}")
 
         new_messages: list[dict[str, Any]] = []
         post = self._compute_analytics()
@@ -1944,32 +2147,7 @@ class BusinessEngine:
         new_messages: list[dict[str, Any]] = []
 
         if etype == "bank_adjustment":
-            bmask = (self.checks_df["type"] == "bank_balance") & (self.checks_df["status"] == "active")
-            if bmask.any():
-                idx = self.checks_df[bmask].index[0]
-                old_bal = int(self.checks_df.loc[idx, "amount"])
-                new_bal = max(0, old_bal + amt)
-                self.checks_df.loc[idx, "amount"] = new_bal
-            else:
-                new_bal = max(0, amt)
-                self.checks_df = pd.concat(
-                    [
-                        self.checks_df,
-                        pd.DataFrame(
-                            [
-                                {
-                                    "id": f"CF-BANK-{self._entry_seq:03d}",
-                                    "type": "bank_balance",
-                                    "amount": new_bal,
-                                    "due_date": REFERENCE_DATE,
-                                    "counterparty": cp,
-                                    "status": "active",
-                                }
-                            ]
-                        ),
-                    ],
-                    ignore_index=True,
-                )
+            self._adjust_bank_balance(amt, counterparty=cp)
             self._entry_seq += 1
             verb = "افزایش" if amt > 0 else "برداشت"
             log_msg = f"{verb} مانده بانک به مبلغ {_fmt_toman(abs(amt))} ({cp}) ثبت شد."
@@ -2421,16 +2599,17 @@ class BusinessEngine:
             }
 
         self.checks_df.loc[idx, "status"] = "settled"
-        bmask = (self.checks_df["type"] == "bank_balance") & (self.checks_df["status"] == "active")
-        if bmask.any():
-            bidx = self.checks_df[bmask].index[0]
-            old_bal = int(self.checks_df.loc[bidx, "amount"])
-            new_bal = max(0, old_bal - amt) if ctype == "payable_check" else old_bal + amt
-            self.checks_df.loc[bidx, "amount"] = new_bal
+        delta_bal = -amt if ctype == "payable_check" else amt
+        new_bal = self._adjust_bank_balance(delta_bal, counterparty=f"تسویه چک {cid}")
 
         post = self._compute_analytics()
         type_fa = "پرداختی" if ctype == "payable_check" else "دریافتی"
-        log_msg = f"چک {type_fa} {cid} ({cp}) به مبلغ {_fmt_toman(amt)} پاس/تسویه شد."
+        overdraft_note = (
+            f" (هشدار کسری/برداشت اضافه حساب: {_fmt_toman(abs(new_bal))})"
+            if new_bal < 0
+            else ""
+        )
+        log_msg = f"چک {type_fa} {cid} ({cp}) به مبلغ {_fmt_toman(amt)} پاس/تسویه شد{overdraft_note}."
 
         new_messages.append(
             self._push_message(
@@ -2465,6 +2644,8 @@ class BusinessEngine:
 
         idx = self.sales_df[mask].index[0]
         cur_status = str(self.sales_df.loc[idx, "status"])
+        if cur_status == "returned":
+            raise ValueError(f"فاکتور {iid} مرجوعی است و امکان ثبت پرداخت برای آن وجود ندارد.")
         if cur_status == "paid":
             return {
                 "message": f"فاکتور {iid} پیش‌تر وصول شده است.",
@@ -2478,11 +2659,7 @@ class BusinessEngine:
         cust_name = str(self.customers_df.loc[cmask, "name"].iloc[0]) if cmask.any() else cid
 
         self.sales_df.loc[idx, "status"] = "paid"
-
-        bmask = (self.checks_df["type"] == "bank_balance") & (self.checks_df["status"] == "active")
-        if bmask.any():
-            bidx = self.checks_df[bmask].index[0]
-            self.checks_df.loc[bidx, "amount"] = int(self.checks_df.loc[bidx, "amount"]) + amt
+        self._adjust_bank_balance(amt, counterparty=f"وصول فاکتور {iid}")
 
         post = self._compute_analytics()
         deficit = post["meta"]["cash_deficit"]
@@ -2725,13 +2902,24 @@ class BusinessEngine:
             raise ValueError("مقادیر qty باید مثبت و قیمت‌ها غیرمنفی باشند.")
 
         df["return_reason"] = df["return_reason"].fillna("").astype(str).str.strip()
+        df["invoice_id"] = df["invoice_id"].astype(str).str.strip()
         df = df[ALL_SALES_COLUMNS].copy()
+
+        # Reject duplicate invoice_ids (both inside uploaded CSV and against existing ledger)
+        if df["invoice_id"].duplicated().any():
+            dups_in = sorted(df.loc[df["invoice_id"].duplicated(), "invoice_id"].unique().tolist())[:5]
+            raise ValueError(f"شماره فاکتور تکراری در فایل CSV وجود دارد: {', '.join(dups_in)}")
+        existing_ids = set(self.sales_df["invoice_id"].astype(str).str.strip().tolist())
+        already_present = [iid for iid in df["invoice_id"].tolist() if iid in existing_ids]
+        if already_present:
+            raise ValueError(f"این شماره‌فاکتورها قبلاً ثبت شده‌اند و امکان ثبت تکراری نیست: {', '.join(already_present[:5])}")
 
         self.sales_df = pd.concat([self.sales_df, df], ignore_index=True)
 
         for _, row in df.iterrows():
             pid = str(row["product_id"])
             cid = str(row["customer_id"])
+            line_total = int(row["qty"]) * int(row["unit_price"])
             if row["status"] in ("paid", "unpaid"):
                 imask = self.inventory_df["product_id"] == pid
                 if imask.any():
@@ -2745,6 +2933,15 @@ class BusinessEngine:
                     prev_ord = self.customers_df.loc[cmask, "last_order_date"].iloc[0]
                     if row["date"] > prev_ord:
                         self.customers_df.loc[cmask, "last_order_date"] = row["date"]
+                if row["status"] == "paid" and line_total > 0:
+                    self._adjust_bank_balance(line_total, counterparty=f"فروش CSV {row['invoice_id']}")
+            elif row["status"] == "returned":
+                imask = self.inventory_df["product_id"] == pid
+                if imask.any():
+                    cur = int(self.inventory_df.loc[imask, "stock_qty"].iloc[0])
+                    self.inventory_df.loc[imask, "stock_qty"] = cur + int(row["qty"])
+                if line_total > 0:
+                    self._adjust_bank_balance(-line_total, counterparty=f"مرجوعی CSV {row['invoice_id']}")
 
         rows_added = int(len(df))
         returned_in_upload = int((df["status"] == "returned").sum())
@@ -3001,17 +3198,55 @@ class BusinessEngine:
             for i, a in enumerate(top_actions)
         )
         answer = (
-            f"امتیاز سلامت امروز کسب‌وکار {_to_persian_digits(str(health['overall']))} از ۱۰۰ است. "
+            f"وضعیت عملیاتی امروز کسب‌وکار نشان می‌دهد {_to_persian_digits(str(len(pending_actions)))} اقدام در انتظار پیگیری است. "
             f"اولویت‌های اصلی امروز شما به ترتیب اثر مالی و فوریت: {prio_lines}. "
             f"برای جزئیات بیشتر می‌توانید درباره چک‌ها، موجودی انبار، مرجوعی، مرسولات استان‌ها یا مشتریان VIP بپرسید."
         )
         return {
             "answer": answer,
             "supporting_metrics": [
-                {"label": "امتیاز سلامت کل", "value": f"{_to_persian_digits(str(health['overall']))} از ۱۰۰"},
                 {"label": "اقدامات در انتظار اجرا", "value": f"{_to_persian_digits(str(len(pending_actions)))} مورد"},
                 {"label": "کسری نقدینگی ۷ روزه", "value": _fmt_million(meta["cash_deficit"])},
+                {"label": "مانده بانک فعلی", "value": _fmt_million(kpis["bank_balance"])},
                 {"label": "مرسولات تأخیری/مشکل‌دار", "value": f"{_to_persian_digits(str(ship['summary']['delayed'] + ship['summary']['issue']))} مورد"},
             ],
             "suggested_action_id": _pick_action(None),
         }
+
+
+def _apply_threadsafe_wrappers(cls: type[BusinessEngine]) -> None:
+    """Protect all public read/mutation methods with self._lock and persist mutations to SQLite."""
+    mutating_methods = (
+        "add_invoice",
+        "add_check_or_cash",
+        "upsert_inventory",
+        "add_shipment",
+        "update_shipment",
+        "settle_check",
+        "pay_invoice",
+        "mark_message_read",
+        "mark_all_messages_read",
+        "simulate_event",
+        "upload_sales_csv",
+    )
+    readonly_methods = ("ask_assistant",)
+
+    def _make_wrapper(orig_fn, persist: bool):
+        def _wrapped(self: BusinessEngine, *args: Any, **kwargs: Any) -> Any:
+            with self._lock:
+                res = orig_fn(self, *args, **kwargs)
+                if persist:
+                    self._save_state()
+                return res
+
+        _wrapped.__name__ = orig_fn.__name__
+        _wrapped.__doc__ = orig_fn.__doc__
+        return _wrapped
+
+    for method_name in mutating_methods:
+        setattr(cls, method_name, _make_wrapper(getattr(cls, method_name), True))
+    for method_name in readonly_methods:
+        setattr(cls, method_name, _make_wrapper(getattr(cls, method_name), False))
+
+
+_apply_threadsafe_wrappers(BusinessEngine)

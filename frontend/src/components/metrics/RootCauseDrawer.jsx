@@ -13,6 +13,7 @@ import {
   formatSignedPercentFa,
   toFaDigits,
 } from '../../utils/format'
+import { useModalBehavior } from '../../utils/useModalBehavior'
 
 export default function RootCauseDrawer({
   open,
@@ -23,8 +24,12 @@ export default function RootCauseDrawer({
   onAskAnalyst,
 }) {
   const [created, setCreated] = useState(false)
+  useModalBehavior(open, onClose)
 
   if (!open || !metric || !point) return null
+
+  const latestPt = metric.points?.[metric.points.length - 1]
+  const isLatestPoint = !latestPt || point.date === latestPt.date
 
   const rawBreakdown = point.breakdown
   const driversBySeg = Object.fromEntries(
@@ -36,55 +41,83 @@ export default function RootCauseDrawer({
       ? Object.entries(rawBreakdown).map(([label, value]) => ({
           label,
           value: Number(value || 0),
-          change_pct: driversBySeg[label]?.delta_percent,
+          change_pct: isLatestPoint ? driversBySeg[label]?.delta_percent : undefined,
         }))
       : []
 
   const maxBreakdownVal = Math.max(...breakdown.map((b) => Math.abs(Number(b.value || 0))), 1)
-  const zVal = point.z_score ?? metric.z_score
-  const baseMean = metric.mean ?? metric.baseline_mean ?? 0
+  const baseMean = point.baseline ?? metric.mean ?? metric.baseline_mean ?? 0
   const changePct =
-    baseMean && baseMean !== 0
-      ? Number((((point.value - baseMean) / Math.abs(baseMean)) * 100).toFixed(1))
-      : metric.change_percent
+    point.change_percent !== undefined && point.change_percent !== null
+      ? Number(point.change_percent)
+      : baseMean && baseMean !== 0
+        ? Number((((point.value - baseMean) / Math.abs(baseMean)) * 100).toFixed(1))
+        : Number(metric.change_percent || 0)
+
+  const pointSeverity = point.severity || (isLatestPoint ? metric.status : 'NORMAL')
+  const severityMeta = {
+    CRITICAL: { label: 'بحرانی', textCls: 'text-red-600', headerCls: 'text-red-600' },
+    WARNING: { label: 'نیازمند توجه', textCls: 'text-amber-700', headerCls: 'text-amber-700' },
+    POSITIVE: { label: 'رشد مثبت', textCls: 'text-emerald-700', headerCls: 'text-emerald-700' },
+    NORMAL: { label: 'عادی', textCls: 'text-slate-900', headerCls: 'text-slate-600' },
+  }[pointSeverity] || { label: 'عادی', textCls: 'text-slate-900', headerCls: 'text-slate-600' }
+
+  const pointSummary = isLatestPoint
+    ? metric.why_short
+    : pointSeverity === 'POSITIVE'
+      ? `در تاریخ ${point.jalali}، شاخص «${metric.title}» عملکرد مثبت ${formatSignedPercentFa(changePct)} نسبت به میانگین عادی ثبت کرده است.`
+      : pointSeverity === 'CRITICAL' || pointSeverity === 'WARNING'
+        ? `در تاریخ ${point.jalali}، انحراف ${formatSignedPercentFa(changePct)} نسبت به میانگین عادی (${formatKpiValue(baseMean, metric.unit)}) ثبت شده است.`
+        : `در تاریخ ${point.jalali}، مقدار شاخص «${metric.title}» در محدوده نرمال آماری (${formatSignedPercentFa(changePct)}) قرار داشته است.`
 
   async function handleCreate() {
-    await onConvertToAction({
-      title: `رفع ریشه ناهنجاری «${metric.title}» در تاریخ ${point.jalali}`,
-      description: metric.why_short,
-      rationale: `انحراف ${formatSignedPercentFa(changePct)} نسبت به میانگین عادی ثبت شده است.`,
-      metric_key: metric.key,
-      evidence_badge: metric.evidence_badge,
-      impact_score: 9,
-      urgency_score: 9,
-      financial_impact_toman: metric.unit === 'تومان' ? Math.round(Math.abs(point.value - baseMean)) : 15000000,
-    })
-    setCreated(true)
-    setTimeout(() => setCreated(false), 3000)
+    try {
+      await onConvertToAction({
+        title: `بررسی وضعیت «${metric.title}» در تاریخ ${point.jalali}`,
+        description: pointSummary,
+        rationale: `انحراف ${formatSignedPercentFa(changePct)} نسبت به میانگین عادی ثبت شده است.`,
+        metric_key: metric.key,
+        evidence_badge: `منبع: ${metric.title} (${point.jalali}) • انحراف ${formatSignedPercentFa(changePct)}`,
+        impact_score: pointSeverity === 'CRITICAL' ? 9 : 7,
+        urgency_score: pointSeverity === 'CRITICAL' ? 9 : 7,
+        financial_impact_toman: metric.unit === 'تومان' ? Math.round(Math.abs(point.value - baseMean)) : 15000000,
+      })
+      setCreated(true)
+      setTimeout(() => setCreated(false), 3000)
+    } catch {
+      // toast already displayed by parent
+    }
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end">
+    <div
+      className="fixed inset-0 z-50 flex justify-end"
+      role="dialog"
+      aria-modal="true"
+      aria-label={`تحلیل ریشه ${metric.title}`}
+    >
       <div
-        className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs"
+        className="fixed inset-0 bg-slate-950/50 backdrop-blur-[2px]"
         onClick={onClose}
       />
 
-      <aside className="relative z-10 w-full max-w-md bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 h-full flex flex-col shadow-2xl">
+      <aside className="relative z-10 w-full max-w-md bg-white border-s border-slate-200 h-full flex flex-col shadow-2xl">
         {/* Header */}
-        <div className="p-5 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3">
+        <div className="p-5 border-b border-slate-200 flex items-start justify-between gap-3">
           <div className="space-y-1">
-            <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-rose-600 dark:text-rose-400">
+            <span className={`inline-flex items-center gap-1.5 text-[11px] font-semibold ${severityMeta.headerCls}`}>
               <AlertOctagon className="w-4 h-4" />
-              پنل تحلیل ریشه (Root-Cause Drawer)
+              پنل تحلیل ریشه ({severityMeta.label})
             </span>
-            <h3 className="font-extrabold text-base text-slate-900 dark:text-white">
+            <h3 className="font-semibold text-base text-slate-900">
               {metric.title} — {point.jalali}
             </h3>
           </div>
           <button
+            type="button"
+            aria-label="بستن پنل تحلیل ریشه"
             onClick={onClose}
-            className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+            className="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -96,7 +129,7 @@ export default function RootCauseDrawer({
           <div className="grid grid-cols-2 gap-3">
             <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3.5">
               <p className="text-[11px] text-slate-500">مقدار ثبت‌شده</p>
-              <p className="text-lg font-semibold text-red-600 tabular-nums mt-0.5">
+              <p className={`text-lg font-semibold tabular-nums mt-0.5 ${severityMeta.textCls}`}>
                 {formatKpiValue(point.value, metric.unit)}
               </p>
             </div>
@@ -108,15 +141,15 @@ export default function RootCauseDrawer({
               </p>
             </div>
             <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3.5">
-              <p className="text-[11px] text-slate-500">وضعیت شاخص</p>
-              <p className="text-base font-semibold text-slate-900 mt-0.5">
-                {Math.abs(Number(zVal || 0)) >= 2.3 ? 'بحرانی' : Math.abs(Number(zVal || 0)) >= 1.6 ? 'نیازمند توجه' : 'عادی'}
+              <p className="text-[11px] text-slate-500">وضعیت این روز</p>
+              <p className={`text-base font-semibold mt-0.5 ${severityMeta.textCls}`}>
+                {severityMeta.label}
               </p>
             </div>
             <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3.5">
               <p className="text-[11px] text-slate-500">انحراف از میانگین</p>
-              <p className="text-lg font-semibold text-red-600 tabular-nums mt-0.5">
-                {formatSignedPercentFa(changePct)}
+              <p className={`text-lg font-semibold tabular-nums mt-0.5 ${severityMeta.textCls}`}>
+                <bdi dir="ltr">{formatSignedPercentFa(changePct)}</bdi>
               </p>
             </div>
           </div>
@@ -126,30 +159,31 @@ export default function RootCauseDrawer({
             <ShieldCheck className="w-4 h-4 text-slate-500 shrink-0 mt-0.5" />
             <div className="space-y-1">
               <span className="text-[11px] font-semibold text-slate-700">
-                مبنای محاسبه
+                مبنای محاسبه ({point.jalali})
               </span>
               <p className="text-xs text-slate-600 leading-5">
-                {String(metric.evidence_badge || '').replace(/\s*•\s*Z-Score:[^•]*/gi, '')}
+                مقایسه با میانگین بازه عادی ({formatKpiValue(baseMean, metric.unit)})
+                {point.is_weekend ? ' · الگوی آخرهفته ایران' : ' · الگوی روز کاری ایران'}
               </p>
             </div>
           </div>
 
-          {/* Root Cause Summary */}
+          {/* Point-Specific Root Cause Summary */}
           <div className="space-y-1.5">
-            <h4 className="text-xs font-extrabold text-slate-900 dark:text-white">
-              توضیح علت ریشه‌ای
+            <h4 className="text-xs font-semibold text-slate-900">
+              توضیح علت تغییر
             </h4>
-            <p className="text-xs leading-6 text-slate-700 dark:text-slate-300 bg-slate-50 dark:bg-slate-950/70 p-3.5 rounded-2xl border border-slate-200 dark:border-slate-800">
-              {metric.why_short}
+            <p className="text-xs leading-6 text-slate-700 bg-slate-50 p-3.5 rounded-xl border border-slate-200">
+              {pointSummary}
             </p>
           </div>
 
           {/* Channel / Product Breakdown */}
           {breakdown.length > 0 && (
             <div className="space-y-3">
-              <h4 className="text-xs font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5">
-                <Layers className="w-4 h-4 text-amber-500" />
-                تفکیک کانال / زیرشاخص (Driver Breakdown)
+              <h4 className="text-xs font-semibold text-slate-900 flex items-center gap-1.5">
+                <Layers className="w-4 h-4 text-blue-600" />
+                تفکیک کانال / زیرشاخص در این تاریخ
               </h4>
               <div className="space-y-2.5">
                 {breakdown.map((item, i) => {
@@ -158,28 +192,29 @@ export default function RootCauseDrawer({
                   return (
                     <div
                       key={i}
-                      className="rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 p-3 space-y-1.5"
+                      className="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-1.5"
                     >
                       <div className="flex items-center justify-between text-xs">
-                        <span className="font-bold text-slate-800 dark:text-slate-200">{item.label}</span>
+                        <span className="font-semibold text-slate-800">{item.label}</span>
                         <div className="flex items-center gap-2 tabular-nums">
-                          <span className="text-slate-500 dark:text-slate-400">
+                          <span className="text-slate-600">
                             {toFaDigits(Number(item.value).toLocaleString())}
                           </span>
                           {item.change_pct !== undefined && (
-                            <span
-                              className={`font-extrabold ${
-                                isNeg ? 'text-rose-500' : 'text-emerald-500'
+                            <bdi
+                              dir="ltr"
+                              className={`font-semibold ${
+                                isNeg ? 'text-red-600' : 'text-emerald-700'
                               }`}
                             >
                               {formatSignedPercentFa(item.change_pct)}
-                            </span>
+                            </bdi>
                           )}
                         </div>
                       </div>
-                      <div className="h-2 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                      <div className="h-2 w-full rounded-full bg-slate-200 overflow-hidden">
                         <div
-                          className={`h-full rounded-full ${isNeg ? 'bg-rose-500' : 'bg-cyan-500'}`}
+                          className={`h-full rounded-full ${isNeg ? 'bg-red-600' : 'bg-blue-600'}`}
                           style={{ width: `${pctWidth}%` }}
                         />
                       </div>
@@ -192,14 +227,15 @@ export default function RootCauseDrawer({
         </div>
 
         {/* Footer CTAs */}
-        <div className="p-4 border-t border-slate-200 dark:border-slate-800 space-y-2 bg-slate-50/80 dark:bg-slate-950/70">
+        <div className="p-4 border-t border-slate-200 space-y-2 bg-slate-50">
           <button
+            type="button"
             onClick={handleCreate}
             disabled={created}
-            className={`w-full py-2.5 px-4 rounded-xl font-extrabold text-xs flex items-center justify-center gap-2 transition cursor-pointer ${
+            className={`w-full py-2.5 px-4 rounded-lg font-semibold text-xs flex items-center justify-center gap-2 transition cursor-pointer ${
               created
-                ? 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-300 border border-emerald-500/30'
-                : 'bg-gradient-to-l from-amber-400 to-orange-500 hover:from-amber-300 hover:to-orange-400 text-slate-950 shadow-md shadow-amber-500/20'
+                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                : 'bg-slate-900 hover:bg-slate-800 text-white'
             }`}
           >
             {created ? (
@@ -210,19 +246,20 @@ export default function RootCauseDrawer({
             ) : (
               <>
                 <PlusCircle className="w-4 h-4" />
-                تبدیل این ناهنجاری به اقدام اجرایی
+                تبدیل به اقدام اجرایی
               </>
             )}
           </button>
 
           <button
+            type="button"
             onClick={() => {
               onClose()
               onAskAnalyst(metric)
             }}
-            className="w-full py-2.5 px-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:border-amber-400 text-slate-800 dark:text-slate-200 font-bold text-xs flex items-center justify-center gap-2 transition cursor-pointer"
+            className="w-full py-2.5 px-4 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-800 font-medium text-xs flex items-center justify-center gap-2 transition cursor-pointer"
           >
-            <Bot className="w-4 h-4 text-amber-500" />
+            <Bot className="w-4 h-4 text-blue-600" />
             پرسش عمیق‌تر از تحلیلگر درباره این شاخص
           </button>
         </div>

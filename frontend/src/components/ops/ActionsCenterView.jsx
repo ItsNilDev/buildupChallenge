@@ -14,6 +14,7 @@ import {
   formatToman,
   toFaDigits,
 } from '../../utils/format'
+import { useModalBehavior } from '../../utils/useModalBehavior'
 import ActionsPage from '../actions/ActionsPage'
 
 const DEPTS = [
@@ -46,6 +47,9 @@ export default function ActionsCenterView({
   const [draftText, setDraftText] = useState('')
   const [noteText, setNoteText] = useState('')
   const [copied, setCopied] = useState(false)
+  const [executing, setExecuting] = useState(false)
+
+  useModalBehavior(Boolean(selectedModal), () => setSelectedModal(null))
 
   // Open modal automatically if jumped from a message/alert
   React.useEffect(() => {
@@ -79,9 +83,24 @@ export default function ActionsCenterView({
   }
 
   async function handleConfirmExecute() {
-    if (!selectedModal) return
-    await onExecuteOpsAction(selectedModal.id, noteText)
-    setSelectedModal(null)
+    if (!selectedModal || executing) return
+    setExecuting(true)
+    try {
+      const originalDraft = (selectedModal.draft_content || '').trim()
+      const editedDraft = (draftText || '').trim()
+      const cleanNote = (noteText || '').trim()
+      let finalNote = cleanNote
+      if (editedDraft && editedDraft !== originalDraft) {
+        const snippet = editedDraft.length > 260 ? `${editedDraft.slice(0, 260)}...` : editedDraft
+        finalNote = cleanNote
+          ? `${cleanNote} | متن ویرایش‌شده: ${snippet}`
+          : `متن ویرایش‌شده: ${snippet}`
+      }
+      await onExecuteOpsAction(selectedModal.id, finalNote)
+      setSelectedModal(null)
+    } finally {
+      setExecuting(false)
+    }
   }
 
   return (
@@ -222,7 +241,12 @@ export default function ActionsCenterView({
 
       {/* Prototype Action Draft & Execution Modal */}
       {selectedModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="بررسی پیش‌نویس و اجرای اقدام"
+        >
           <div className="fixed inset-0 bg-slate-950/50 backdrop-blur-[2px]" onClick={() => setSelectedModal(null)} />
           <div className="relative z-10 w-full max-w-xl rounded-2xl bg-white border border-slate-200 shadow-2xl overflow-hidden">
             <div className="px-6 py-4 border-b border-slate-200 flex items-start justify-between gap-3">
@@ -242,6 +266,7 @@ export default function ActionsCenterView({
               </div>
               <button
                 type="button"
+                aria-label="بستن پنجره اقدام"
                 onClick={() => setSelectedModal(null)}
                 className="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center cursor-pointer"
               >
@@ -303,10 +328,11 @@ export default function ActionsCenterView({
               {selectedModal.status !== 'done' && (
                 <button
                   type="button"
+                  disabled={executing}
                   onClick={handleConfirmExecute}
-                  className="h-9 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[13px] font-medium cursor-pointer"
+                  className="h-9 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-[13px] font-medium cursor-pointer"
                 >
-                  تأیید و ثبت اجرا
+                  {executing ? 'در حال ثبت...' : 'تأیید و ثبت اجرا'}
                 </button>
               )}
             </div>

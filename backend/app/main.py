@@ -1,17 +1,16 @@
 from __future__ import annotations
 
-import re
 import uuid
 from contextlib import asynccontextmanager
-from typing import Any
+from typing import Any, Literal
 
-from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import ai_client, db, file_parser, ops_routes, seed_loader
+from . import ai_client, db, ops_routes, seed_loader
 from .ai import orchestrator
 from .ai.privacy_shield import build_privacy_preview
 from .analytics.data_hygiene import (
@@ -24,8 +23,20 @@ from .analytics.engine import (
     evaluate_workspace,
     run_what_if_simulation,
 )
-from .config import BASE_DIR, persist_ai_config, settings
+from .config import (
+    BASE_DIR,
+    get_allowed_cors_origins,
+    persist_ai_config,
+    sanitize_env_value,
+    settings,
+)
 from .persian import format_metric_value, format_percent_signed, today_jalali_str
+from .security import (
+    MAX_IMPORT_BYTES,
+    ai_rate_limiter,
+    read_upload_limited,
+    require_admin_if_configured,
+)
 
 
 def _ensure_seeded() -> None:
@@ -48,21 +59,24 @@ def _ensure_seeded() -> None:
 async def lifespan(_: FastAPI):
     db.init_db()
     _ensure_seeded()
+    ops_routes.ops_engine.try_restore_state()
     yield
+    await ai_client.close_all_ai_clients()
+    db.checkpoint_wal()
 
 
 app = FastAPI(
     title="ModirYar AI (مدیریار) — Executive Command Center API",
-    version="2.1.0",
+    version="2.2.0",
     lifespan=lifespan,
 )
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=get_allowed_cors_origins(),
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Content-Type", "Authorization", "X-Admin-Token"],
 )
 
 app.include_router(ops_routes.router)
@@ -71,12 +85,17 @@ app.include_router(ops_routes.router)
 # ---------- Helper ----------
 
 def _resolve_workspace(workspace_id: str | None = None) -> dict[str, Any]:
+    """
+    Resolve a workspace cleanly:
+    - If `workspace_id` is explicitly provided and NOT found -> raise 404 (NEVER fall back to kalamarket!).
+    - If `workspace_id` is None -> seed if DB is empty and return active/default workspace.
+    """
     ws = db.get_workspace(workspace_id)
-    if not ws:
+    if not ws and workspace_id is None:
         _ensure_seeded()
-        ws = db.get_workspace(workspace_id)
+        ws = db.get_workspace(None)
     if not ws:
-        raise HTTPException(status_code=404, detail="فضای کاری یافت نشد.")
+        raise HTTPException(status_code=404, detail="فضای کاری مورد نظر یافت نشد.")
     return ws
 
 
@@ -91,56 +110,58 @@ def _eval_current(ws: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, An
 # ---------- Request Models ----------
 
 class SwitchWorkspaceRequest(BaseModel):
-    workspace_id: str = Field(..., min_length=1)
+    workspace_id: str = Field(..., min_length=1, max_length=100)
 
 
 class WorkspaceOnlyRequest(BaseModel):
-    workspace_id: str | None = None
+    workspace_id: str | None = Field(default=None, max_length=100)
 
 
 class SimulateAnomalyRequest(BaseModel):
-    workspace_id: str | None = None
-    metric_key: str = "revenue"
+    workspace_id: str | None = Field(default=None, max_length=100)
+    metric_key: str = Field(default="revenue", min_length=1, max_length=80)
     drop_percent: float = Field(default=30.0, ge=5.0, le=85.0)
 
 
 class CreateActionRequest(BaseModel):
-    workspace_id: str | None = None
+    workspace_id: str | None = Field(default=None, max_length=100)
     title: str = Field(..., min_length=2, max_length=240)
-    description: str = ""
-    rationale: str = ""
-    category: str = "عملیات"
-    metric_key: str = ""
-    evidence_badge: str = ""
-    financial_impact_toman: float = 0.0
+    description: str = Field(default="", max_length=2000)
+    rationale: str = Field(default="", max_length=1000)
+    category: str = Field(default="عملیات", max_length=60)
+    metric_key: str = Field(default="", max_length=80)
+    evidence_badge: str = Field(default="", max_length=240)
+    financial_impact_toman: float = Field(default=0.0, ge=0.0, le=1e15)
     impact_score: float = Field(default=7.0, ge=1.0, le=10.0)
     urgency_score: float = Field(default=7.0, ge=1.0, le=10.0)
     estimated_minutes: int = Field(default=20, ge=5, le=480)
-    assignee_name: str = "مسئول پیگیری"
-    assignee_role: str = "عملیات"
-    draft_message: str | None = None
-    status: str = "SUGGESTED"
+    assignee_name: str = Field(default="مسئول پیگیری", max_length=100)
+    assignee_role: str = Field(default="عملیات", max_length=100)
+    draft_message: str | None = Field(default=None, max_length=2000)
+    status: Literal["SUGGESTED", "APPROVED", "IN_PROGRESS", "DONE", "DISMISSED"] = "SUGGESTED"
 
 
 class UpdateActionRequest(BaseModel):
-    status: str | None = None
-    title: str | None = None
-    description: str | None = None
-    assignee_name: str | None = None
-    assignee_role: str | None = None
+    workspace_id: str | None = Field(default=None, max_length=100)
+    status: Literal["SUGGESTED", "APPROVED", "IN_PROGRESS", "DONE", "DISMISSED"] | None = None
+    title: str | None = Field(default=None, min_length=2, max_length=240)
+    description: str | None = Field(default=None, max_length=2000)
+    assignee_name: str | None = Field(default=None, max_length=100)
+    assignee_role: str | None = Field(default=None, max_length=100)
     impact_score: float | None = Field(default=None, ge=1.0, le=10.0)
     urgency_score: float | None = Field(default=None, ge=1.0, le=10.0)
 
 
 class CorrelateRequest(BaseModel):
-    workspace_id: str | None = None
-    sender: str = "گزارش تیم"
-    channel: str = "تلگرام"
+    workspace_id: str | None = Field(default=None, max_length=100)
+    sender: str = Field(default="گزارش تیم", max_length=100)
+    channel: str = Field(default="تلگرام", max_length=40)
     raw_messages: str = Field(..., min_length=3, max_length=6000)
 
 
 class SimulatorRequest(BaseModel):
-    workspace_id: str | None = None
+    workspace_id: str | None = Field(default=None, max_length=100)
+    use_ops_baseline: bool = False
     cost_shock_pct: float = Field(default=0.0, ge=-20.0, le=50.0)
     discount_pct: float = Field(default=0.0, ge=0.0, le=35.0)
     ad_budget_change_pct: float = Field(default=0.0, ge=-50.0, le=100.0)
@@ -149,39 +170,35 @@ class SimulatorRequest(BaseModel):
 
 
 class AnalystChatRequest(BaseModel):
-    workspace_id: str | None = None
+    workspace_id: str | None = Field(default=None, max_length=100)
     message: str = Field(..., min_length=1, max_length=4000)
-    kpi_key: str | None = None
-    model: str | None = None
+    kpi_key: str | None = Field(default=None, max_length=80)
+    model: str | None = Field(default=None, max_length=120)
+    context_scope: Literal["auto", "ops", "workspace"] = "auto"
 
 
 class CreateReportRequest(BaseModel):
-    workspace_id: str | None = None
-    period_type: str = "DAILY"
+    workspace_id: str | None = Field(default=None, max_length=100)
+    period_type: Literal["DAILY", "WEEKLY", "BOARD"] = "DAILY"
 
 
 class UpdateSettingsRequest(BaseModel):
-    workspace_id: str | None = None
+    workspace_id: str | None = Field(default=None, max_length=100)
     anomaly_sensitivity: float | None = Field(default=None, ge=1.0, le=3.5)
     iran_weekend_aware: bool | None = None
     privacy_masking: bool | None = None
-    ai_model: str | None = None
-
-
-class ChatRequest(BaseModel):
-    message: str = Field(..., min_length=1, max_length=8000)
-    system_prompt: str | None = None
-    model: str | None = None
+    ai_model: str | None = Field(default=None, max_length=120)
 
 
 class TestAIRequest(BaseModel):
-    api_key: str | None = None
-    base_url: str | None = None
-    model: str | None = None
-    activate: bool = True
+    api_key: str | None = Field(default=None, max_length=512)
+    base_url: str | None = Field(default=None, max_length=256)
+    model: str | None = Field(default=None, max_length=120)
+    # Safe default: testing connection does NOT overwrite server .env unless explicitly requested!
+    activate: bool = False
 
 
-# ---------- 0. Health ----------
+# ---------- 0. Health (Zero filesystem leakage) ----------
 
 @app.get("/api/health")
 async def health() -> dict[str, Any]:
@@ -196,7 +213,6 @@ async def health() -> dict[str, Any]:
         "auto_fallback": settings.AUTO_FALLBACK_ON_ERROR,
         "active_workspace_id": ws["id"] if ws else None,
         "today_jalali": today_jalali_str(),
-        "db_path": str(settings.DB_PATH),
     }
 
 
@@ -231,12 +247,12 @@ async def get_overview(workspace_id: str | None = Query(default=None)) -> dict[s
         notes, evaluation["metrics"], ws.get("team_members", [])
     )
 
+    # Idempotent GET: never trigger a live paid LLM call on GET; compute deterministic brief lazily if absent
     brief = db.get_latest_briefing(ws["id"])
     if not brief:
-        gen = await orchestrator.generate_morning_brief(ws, evaluation, notes, correlations)
-        brief = db.save_briefing(ws["id"], gen["brief"])
+        det_brief = orchestrator.build_deterministic_morning_brief(ws, evaluation, correlations)
+        brief = db.save_briefing(ws["id"], det_brief)
 
-    # Build clean KPI cards (trim full 30-day points to sparkline for fast overview)
     kpis_compact = [
         {k: v for k, v in m.items() if k not in {"points", "anomalies"}}
         for m in evaluation["metrics"]
@@ -262,57 +278,26 @@ async def get_overview(workspace_id: str | None = Query(default=None)) -> dict[s
     }
 
 
-@app.post("/api/briefing/generate")
-async def generate_briefing(req: WorkspaceOnlyRequest | None = None) -> dict[str, Any]:
+@app.post("/api/briefing/generate", dependencies=[Depends(require_admin_if_configured)])
+async def generate_briefing(
+    request: Request,
+    req: WorkspaceOnlyRequest | None = None,
+) -> dict[str, Any]:
+    ai_rate_limiter.check(request, bucket="briefing")
     ws = _resolve_workspace(req.workspace_id if req else None)
-    evaluation, actions, notes = _eval_current(ws)
+    evaluation, _, notes = _eval_current(ws)
     correlations = correlate_messages_with_metrics(
         notes, evaluation["metrics"], ws.get("team_members", [])
     )
     gen = await orchestrator.generate_morning_brief(ws, evaluation, notes, correlations)
     saved_brief = db.save_briefing(ws["id"], gen["brief"])
 
-    existing_titles = {a["title"].strip() for a in actions}
-    new_actions_count = 0
-    for sa in gen.get("suggested_actions", []):
-        if sa["title"].strip() in existing_titles:
-            continue
-        p_score, p_label, _ = compute_priority(sa["impact_score"], sa["urgency_score"])
-        drafts = {
-            "formal": sa.get("draft_formal") or "",
-            "friendly": sa.get("draft_friendly") or "",
-            "firm": sa.get("draft_firm") or "",
-        }
-        if not any(drafts.values()):
-            drafts = orchestrator.build_three_tone_drafts(
-                sa["title"], sa.get("assignee_name", "مسئول پیگیری"), sa.get("rationale", "")
-            )
-        db.create_action(
-            ws["id"],
-            {
-                "title": sa["title"],
-                "description": sa.get("description", ""),
-                "rationale": sa.get("rationale", ""),
-                "category": sa.get("category", "عملیات"),
-                "metric_key": sa.get("metric_key", ""),
-                "evidence_badge": sa.get("rationale", "")[:90],
-                "impact_score": sa["impact_score"],
-                "urgency_score": sa["urgency_score"],
-                "priority_score": p_score,
-                "priority_label": p_label,
-                "estimated_minutes": sa.get("estimated_minutes", 20),
-                "assignee_name": sa.get("assignee_name", "مسئول پیگیری"),
-                "assignee_role": sa.get("assignee_role", "عملیات"),
-                "draft_messages": drafts,
-                "status": "SUGGESTED",
-                "source": "AI",
-            },
-        )
-        new_actions_count += 1
-
+    # Review-First security: return LLM suggested_actions for explicit manager review
+    # instead of silently auto-inserting unverified prompt-injected actions into SQLite!
     return {
         "brief": saved_brief,
-        "new_actions_count": new_actions_count,
+        "suggested_actions": gen.get("suggested_actions", [])[:3],
+        "new_actions_count": 0,
         "mode": gen["mode"],
         "privacy_masked": gen["privacy_masked"],
         "fallback_reason": gen["fallback_reason"],
@@ -336,17 +321,18 @@ async def get_metrics(workspace_id: str | None = Query(default=None)) -> dict[st
     }
 
 
-@app.post("/api/metrics/simulate-anomaly")
+@app.post("/api/metrics/simulate-anomaly", dependencies=[Depends(require_admin_if_configured)])
 async def simulate_anomaly(req: SimulateAnomalyRequest) -> dict[str, Any]:
     ws = _resolve_workspace(req.workspace_id)
     raw_metrics = db.get_workspace_metrics(ws["id"])
+    # Strict lookup: raise 404 if metric_key does not exist instead of silently mutating `revenue`!
     target = next((m for m in raw_metrics if m["key"] == req.metric_key), None)
-    if not target and raw_metrics:
-        target = raw_metrics[0]
     if not target or not target["points"]:
-        raise HTTPException(status_code=404, detail="شاخص مورد نظر یافت نشد.")
+        raise HTTPException(
+            status_code=404,
+            detail=f"شاخص «{req.metric_key}» در این فضای کاری یافت نشد.",
+        )
 
-    # Compute baseline average of previous 10 days so injection is unmistakably visible
     prior = [p["value"] for p in target["points"][:-1][-10:]] or [target["points"][-1]["value"]]
     base_avg = sum(prior) / len(prior)
     if target["direction"] == "UP_IS_GOOD":
@@ -358,8 +344,7 @@ async def simulate_anomaly(req: SimulateAnomalyRequest) -> dict[str, Any]:
     latest_bd["بحران شبیه‌سازی‌شده (تست زنده)"] = new_val
     db.update_latest_metric_point(ws["id"], target["key"], new_val, breakdown=latest_bd)
 
-    # Re-evaluate deterministically and auto-create an urgent action card
-    evaluation, actions, notes = _eval_current(ws)
+    evaluation, _, notes = _eval_current(ws)
     em = next((m for m in evaluation["metrics"] if m["key"] == target["key"]), None)
     p_score, p_label, _ = compute_priority(10, 10)
     team = ws.get("team_members", [])
@@ -389,12 +374,10 @@ async def simulate_anomaly(req: SimulateAnomalyRequest) -> dict[str, Any]:
         },
     )
 
-    # Refresh brief automatically so Dashboard immediately reflects the injected crisis
     correlations = correlate_messages_with_metrics(notes, evaluation["metrics"], team)
-    gen = await orchestrator.generate_morning_brief(ws, evaluation, notes, correlations)
-    db.save_briefing(ws["id"], gen["brief"])
+    det_brief = orchestrator.build_deterministic_morning_brief(ws, evaluation, correlations)
+    db.save_briefing(ws["id"], det_brief)
 
-    # Re-evaluate health after adding action
     evaluation2, _, _ = _eval_current(ws)
     anomaly_out = em["anomalies"][-1] if (em and em["anomalies"]) else (evaluation2["top_anomalies"][0] if evaluation2["top_anomalies"] else {})
 
@@ -409,7 +392,7 @@ async def simulate_anomaly(req: SimulateAnomalyRequest) -> dict[str, Any]:
     }
 
 
-@app.post("/api/metrics/reset-scenario")
+@app.post("/api/metrics/reset-scenario", dependencies=[Depends(require_admin_if_configured)])
 async def reset_scenario(req: WorkspaceOnlyRequest | None = None) -> dict[str, Any]:
     ws = _resolve_workspace(req.workspace_id if req else None)
     sc = seed_loader.get_scenario_by_slug(ws["slug"])
@@ -434,14 +417,15 @@ async def get_actions(
     workspace_id: str | None = Query(default=None),
     status: str | None = Query(default=None),
     priority: str | None = Query(default=None),
+    limit: int = Query(default=100, ge=1, le=500),
 ) -> dict[str, Any]:
     ws = _resolve_workspace(workspace_id)
-    actions = db.list_actions(ws["id"], status=status, priority=priority)
+    actions = db.list_actions(ws["id"], status=status, priority=priority, limit=limit)
     evaluation, _, _ = _eval_current(ws)
     return {"actions": actions, "health": evaluation["health"]}
 
 
-@app.post("/api/actions")
+@app.post("/api/actions", dependencies=[Depends(require_admin_if_configured)])
 async def post_action(req: CreateActionRequest) -> dict[str, Any]:
     ws = _resolve_workspace(req.workspace_id)
     imp_int = int(round(req.impact_score))
@@ -470,7 +454,7 @@ async def post_action(req: CreateActionRequest) -> dict[str, Any]:
             "assignee_name": req.assignee_name,
             "assignee_role": req.assignee_role,
             "draft_messages": drafts,
-            "status": req.status.upper(),
+            "status": req.status,
             "source": "MANUAL",
         },
     )
@@ -478,19 +462,26 @@ async def post_action(req: CreateActionRequest) -> dict[str, Any]:
     return {"action": created, "health": evaluation["health"]}
 
 
-@app.patch("/api/actions/{action_id}")
-async def patch_action(action_id: int, req: UpdateActionRequest) -> dict[str, Any]:
+@app.patch("/api/actions/{action_id}", dependencies=[Depends(require_admin_if_configured)])
+async def patch_action(
+    action_id: int,
+    req: UpdateActionRequest,
+    workspace_id: str | None = Query(default=None),
+) -> dict[str, Any]:
     existing = db.get_action(action_id)
     if not existing:
         raise HTTPException(status_code=404, detail="کارت اقدام یافت نشد.")
 
+    # IDOR guard: if caller specifies workspace_id (query or body), enforce ownership!
+    requested_ws = workspace_id or req.workspace_id
+    if requested_ws:
+        resolved_req_ws = db.get_workspace(requested_ws)
+        if not resolved_req_ws or resolved_req_ws["id"] != existing["workspace_id"]:
+            raise HTTPException(status_code=404, detail="کارت اقدام در فضای کاری انتخاب‌شده یافت نشد.")
+
     fields: dict[str, Any] = {}
     if req.status is not None:
-        valid = {"SUGGESTED", "APPROVED", "IN_PROGRESS", "DONE", "DISMISSED"}
-        st = req.status.upper()
-        if st not in valid:
-            raise HTTPException(status_code=400, detail="وضعیت نامعتبر است.")
-        fields["status"] = st
+        fields["status"] = req.status
     if req.title is not None:
         fields["title"] = req.title
     if req.description is not None:
@@ -515,13 +506,13 @@ async def patch_action(action_id: int, req: UpdateActionRequest) -> dict[str, An
     return {"action": updated, "health": evaluation["health"]}
 
 
-@app.post("/api/actions/reprioritize")
+@app.post("/api/actions/reprioritize", dependencies=[Depends(require_admin_if_configured)])
 async def reprioritize_actions(req: WorkspaceOnlyRequest | None = None) -> dict[str, Any]:
     ws = _resolve_workspace(req.workspace_id if req else None)
     evaluation, actions, _ = _eval_current(ws)
     status_by_metric = {m["key"]: m["status"] for m in evaluation["metrics"]}
 
-    updated_count = 0
+    batch: list[tuple[int, int, int, int, str]] = []
     for act in actions:
         if act["status"] in {"DONE", "DISMISSED"}:
             continue
@@ -538,17 +529,9 @@ async def reprioritize_actions(req: WorkspaceOnlyRequest | None = None) -> dict[
 
         p_score, p_label, _ = compute_priority(new_imp, new_urg)
         if p_score != act["priority_score"] or p_label != act["priority_label"]:
-            db.update_action(
-                act["id"],
-                {
-                    "impact_score": new_imp,
-                    "urgency_score": new_urg,
-                    "priority_score": p_score,
-                    "priority_label": p_label,
-                },
-            )
-            updated_count += 1
+            batch.append((act["id"], new_imp, new_urg, p_score, p_label))
 
+    updated_count = db.batch_update_action_priorities(batch)
     refreshed = db.list_actions(ws["id"])
     return {"actions": refreshed, "updated_count": updated_count}
 
@@ -572,10 +555,7 @@ async def correlate_context(req: CorrelateRequest) -> dict[str, Any]:
     parsed_msgs = split_raw_team_messages(
         req.raw_messages, default_sender=req.sender, default_channel=req.channel
     )
-    saved_notes = [
-        db.add_team_note(ws["id"], m["sender"], m["channel"], m["content"])
-        for m in parsed_msgs
-    ]
+    saved_notes = db.add_team_notes_batch(ws["id"], parsed_msgs)
 
     all_notes = db.list_team_notes(ws["id"])
     evaluation, _, _ = _eval_current(ws)
@@ -599,16 +579,38 @@ async def correlate_context(req: CorrelateRequest) -> dict[str, Any]:
         "saved_notes": saved_notes,
         "correlations": correlations,
         "summary": summary,
-        "mode": "live" if settings.is_live_ai else "deterministic",
+        "mode": "deterministic",
     }
 
 
 # ---------- 6. What-If Decision Simulator ----------
 
 @app.post("/api/simulator/run")
-async def run_simulator(req: SimulatorRequest) -> dict[str, Any]:
+async def run_simulator(request: Request, req: SimulatorRequest) -> dict[str, Any]:
+    ai_rate_limiter.check(request, bucket="simulator")
     ws = _resolve_workspace(req.workspace_id)
     evaluation, _, _ = _eval_current(ws)
+
+    financial_baseline: dict[str, Any] | None = None
+    if req.use_ops_baseline:
+        ops_dash = ops_routes.ops_engine.get_dashboard(role="ceo")
+        okpis = ops_dash.get("kpis", {})
+        week_sales = float(okpis.get("week_sales") or 0)
+        if week_sales > 0:
+            financial_baseline = {
+                "monthly_revenue": (week_sales / 7.0) * 30.0,
+                "overdue_receivables": float(okpis.get("overdue_receivables") or 0),
+                "cogs_ratio": 0.72,
+                "ad_ratio": 0.05,
+                "fixed_ratio": 0.08,
+            }
+    else:
+        sc = seed_loader.get_scenario_by_slug(ws["slug"])
+        if sc and isinstance(sc.get("financial_baseline"), dict):
+            fb = sc["financial_baseline"]
+            if fb.get("monthly_revenue") or fb.get("cogs_ratio"):
+                financial_baseline = fb
+
     sim = run_what_if_simulation(
         evaluation["metrics"],
         cost_shock_pct=req.cost_shock_pct,
@@ -616,10 +618,12 @@ async def run_simulator(req: SimulatorRequest) -> dict[str, Any]:
         ad_budget_change_pct=req.ad_budget_change_pct,
         conversion_boost_pct=req.conversion_boost_pct,
         receivables_recovery_pct=req.receivables_recovery_pct,
+        financial_baseline=financial_baseline,
     )
     advice = await orchestrator.generate_simulator_advice(ws, sim)
     return {
         **sim,
+        "baseline_source": "ops_ava" if req.use_ops_baseline else ws["slug"],
         "ai_summary": advice["ai_summary"],
         "rescue_plan": advice["rescue_plan"],
         "mode": advice["mode"],
@@ -635,7 +639,7 @@ async def get_analyst_history(workspace_id: str | None = Query(default=None)) ->
     return {"messages": db.list_analyst_messages(ws["id"])}
 
 
-@app.delete("/api/analyst/history")
+@app.delete("/api/analyst/history", dependencies=[Depends(require_admin_if_configured)])
 async def delete_analyst_history(workspace_id: str | None = Query(default=None)) -> dict[str, Any]:
     ws = _resolve_workspace(workspace_id)
     db.clear_analyst_messages(ws["id"])
@@ -643,7 +647,8 @@ async def delete_analyst_history(workspace_id: str | None = Query(default=None))
 
 
 @app.post("/api/analyst/chat")
-async def analyst_chat(req: AnalystChatRequest) -> dict[str, Any]:
+async def analyst_chat(request: Request, req: AnalystChatRequest) -> dict[str, Any]:
+    ai_rate_limiter.check(request, bucket="analyst")
     ws = _resolve_workspace(req.workspace_id)
     evaluation, actions, notes = _eval_current(ws)
     correlations = correlate_messages_with_metrics(
@@ -652,7 +657,15 @@ async def analyst_chat(req: AnalystChatRequest) -> dict[str, Any]:
     prior_history = db.list_analyst_messages(ws["id"], limit=12)
 
     db.save_analyst_message(ws["id"], "user", req.message, {"kpi_key": req.kpi_key})
-    ops_snapshot = ops_routes.build_ops_context_snapshot()
+
+    # Eliminate Cross-Tenant Split-Brain leak:
+    # Only attach ModirYar Ops ("آوا") snapshot when scope is "ops" OR ("auto" without kpi_key on default workspace)
+    include_ops = (
+        req.context_scope == "ops"
+        or (req.context_scope == "auto" and not req.kpi_key and ws["slug"] == "kalamarket")
+    )
+    ops_snapshot = ops_routes.build_ops_context_snapshot() if include_ops else None
+
     result = await orchestrator.answer_analyst_question(
         workspace=ws,
         evaluation=evaluation,
@@ -664,6 +677,7 @@ async def analyst_chat(req: AnalystChatRequest) -> dict[str, Any]:
         history=prior_history,
         model_override=req.model,
         ops_snapshot=ops_snapshot,
+        context_scope=req.context_scope,
     )
     db.save_analyst_message(
         ws["id"],
@@ -684,57 +698,72 @@ async def analyst_chat(req: AnalystChatRequest) -> dict[str, Any]:
 
 # ---------- 8. Data Hygiene Gate & File Import ----------
 
-@app.post("/api/data/import")
+@app.post("/api/data/import", dependencies=[Depends(require_admin_if_configured)])
 async def import_business_data(
     file: UploadFile = File(...),
     workspace_name: str | None = Form(default=None),
     apply_to_workspace_id: str | None = Form(default=None),
 ) -> dict[str, Any]:
-    raw = await file.read()
+    raw = await read_upload_limited(file, max_bytes=MAX_IMPORT_BYTES)
     if not raw:
         raise HTTPException(status_code=400, detail="فایل ارسالی خالی است.")
-    if len(raw) > 15 * 1024 * 1024:
-        raise HTTPException(status_code=400, detail="حداکثر حجم مجاز فایل ۱۵ مگابایت است.")
 
     filename = file.filename or "uploaded_data.csv"
     try:
         processed = process_uploaded_business_file(
             filename=filename, raw_bytes=raw, workspace_name=workspace_name
         )
-    except Exception as exc:
+    except ValueError as exc:
         raise HTTPException(status_code=400, detail=f"خطا در پالایش فایل: {exc}") from exc
+    except Exception:
+        raise HTTPException(status_code=400, detail="خطا در خواندن یا پالایش فایل ورودی.")
 
-    existing_ws = db.get_workspace(apply_to_workspace_id) if apply_to_workspace_id else None
-    slug = existing_ws["slug"] if existing_ws else f"custom-{uuid.uuid4().hex[:6]}"
-    sc_dict = {
-        "slug": slug,
-        "name": existing_ws["name"] if (existing_ws and not workspace_name) else processed["workspace_name"],
-        "industry": existing_ws["industry"] if existing_ws else "custom",
-        "industry_fa": existing_ws["industry_fa"] if existing_ws else "داده آپلودی کاربر",
-        "currency": "تومان",
-        "anomaly_sensitivity": existing_ws["anomaly_sensitivity"] if existing_ws else 1.8,
-        "iran_weekend_aware": existing_ws["iran_weekend_aware"] if existing_ws else True,
-        "privacy_masking": existing_ws["privacy_masking"] if existing_ws else True,
-        "data_quality_score": processed["hygiene"]["data_quality_score"],
-        "team_members": existing_ws["team_members"] if existing_ws else [
-            {"name": "مدیر فروش", "role": "فروش و درآمد", "contact_hint": ""},
-            {"name": "مدیر عملیات", "role": "عملیات و پشتیبانی", "contact_hint": ""},
-        ],
-        "metrics": processed["metrics"],
-        "team_notes": [],
-        "initial_actions": [],
-    }
-    ws_id = db.seed_workspace_from_dict(
-        sc_dict,
-        draft_builder=orchestrator.build_three_tone_drafts,
-        priority_builder=compute_priority,
-        overwrite=True,
-    )
+    if apply_to_workspace_id and apply_to_workspace_id.strip():
+        existing_ws = db.get_workspace(apply_to_workspace_id.strip())
+        if not existing_ws:
+            raise HTTPException(
+                status_code=404,
+                detail="فضای کاری هدف برای جایگزینی داده یافت نشد.",
+            )
+        # Non-destructive update: keep team notes, actions, reports & analyst history intact!
+        db.replace_workspace_metrics(
+            existing_ws["id"],
+            processed["metrics"],
+            data_quality_score=processed["hygiene"]["data_quality_score"],
+            new_name=workspace_name if (workspace_name and workspace_name.strip()) else None,
+        )
+        ws_id = existing_ws["id"]
+    else:
+        slug = f"custom-{uuid.uuid4().hex[:6]}"
+        sc_dict = {
+            "slug": slug,
+            "name": processed["workspace_name"],
+            "industry": "custom",
+            "industry_fa": "داده آپلودی کاربر",
+            "currency": "تومان",
+            "anomaly_sensitivity": 1.8,
+            "iran_weekend_aware": True,
+            "privacy_masking": True,
+            "data_quality_score": processed["hygiene"]["data_quality_score"],
+            "team_members": [
+                {"name": "مدیر فروش", "role": "فروش و درآمد", "contact_hint": ""},
+                {"name": "مدیر عملیات", "role": "عملیات و پشتیبانی", "contact_hint": ""},
+            ],
+            "metrics": processed["metrics"],
+            "team_notes": [],
+            "initial_actions": [],
+        }
+        ws_id = db.seed_workspace_from_dict(
+            sc_dict,
+            draft_builder=orchestrator.build_three_tone_drafts,
+            priority_builder=compute_priority,
+            overwrite=True,
+        )
+
     db.set_state("active_workspace_id", ws_id)
 
     ws = _resolve_workspace(ws_id)
     evaluation, _, notes = _eval_current(ws)
-    # Auto-create actionable cards for any anomalies found in the uploaded file!
     for an in evaluation["top_anomalies"][:3]:
         p_score, p_label, _ = compute_priority(
             9 if an["severity"] == "CRITICAL" else 7,
@@ -768,8 +797,8 @@ async def import_business_data(
             },
         )
 
-    gen = await orchestrator.generate_morning_brief(ws, evaluation, notes, [])
-    db.save_briefing(ws_id, gen["brief"])
+    det_brief = orchestrator.build_deterministic_morning_brief(ws, evaluation, [])
+    db.save_briefing(ws_id, det_brief)
 
     return {
         "workspace": ws,
@@ -791,10 +820,11 @@ async def download_sample(filename: str) -> Response:
     if not found:
         raise HTTPException(status_code=404, detail="فایل نمونه یافت نشد.")
     raw, content_type = found
+    safe_dl = filename.replace('"', "").replace("\r", "").replace("\n", "")
     return Response(
         content=raw,
         media_type=content_type,
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        headers={"Content-Disposition": f'attachment; filename="{safe_dl}"'},
     )
 
 
@@ -824,10 +854,17 @@ async def create_report(req: CreateReportRequest) -> dict[str, Any]:
 
 
 @app.get("/api/reports/{report_id}")
-async def get_single_report(report_id: int) -> dict[str, Any]:
+async def get_single_report(
+    report_id: int,
+    workspace_id: str | None = Query(default=None),
+) -> dict[str, Any]:
     rep = db.get_report(report_id)
     if not rep:
         raise HTTPException(status_code=404, detail="گزارش یافت نشد.")
+    if workspace_id:
+        req_ws = db.get_workspace(workspace_id)
+        if not req_ws or req_ws["id"] != rep["workspace_id"]:
+            raise HTTPException(status_code=404, detail="گزارش در این فضای کاری یافت نشد.")
     return rep
 
 
@@ -854,11 +891,13 @@ async def get_settings_endpoint(workspace_id: str | None = Query(default=None)) 
     }
 
 
-@app.patch("/api/settings")
+@app.patch("/api/settings", dependencies=[Depends(require_admin_if_configured)])
 async def patch_settings_endpoint(req: UpdateSettingsRequest) -> dict[str, Any]:
     ws = _resolve_workspace(req.workspace_id)
     if req.ai_model and req.ai_model.strip():
-        settings.AI_MODEL = req.ai_model.strip()
+        clean_mdl = sanitize_env_value(req.ai_model)
+        if clean_mdl:
+            settings.AI_MODEL = clean_mdl
     updated = db.update_workspace_settings(
         ws["id"],
         anomaly_sensitivity=req.anomaly_sensitivity,
@@ -885,121 +924,48 @@ async def privacy_preview(workspace_id: str | None = Query(default=None)) -> dic
     return build_privacy_preview(ws, notes)
 
 
-@app.post("/api/settings/test-ai")
-async def test_ai(req: TestAIRequest) -> dict[str, Any]:
+@app.post("/api/settings/test-ai", dependencies=[Depends(require_admin_if_configured)])
+async def test_ai(request: Request, req: TestAIRequest) -> dict[str, Any]:
+    ai_rate_limiter.check(request, bucket="test_ai")
     res = await ai_client.test_connection(
         api_key=req.api_key,
         base_url=req.base_url,
         model=req.model,
     )
     if res.get("ok") and req.activate:
-        ai_state = persist_ai_config(
-            api_key=req.api_key if (req.api_key and req.api_key.strip()) else settings.AI_API_KEY,
-            base_url=res.get("base_url") or req.base_url,
-            model=res.get("model") or req.model,
-            mock_mode=False,
-        )
-        res["activated"] = True
-        res["ai"] = ai_state
+        try:
+            ai_state = persist_ai_config(
+                api_key=req.api_key if (req.api_key and req.api_key.strip()) else settings.AI_API_KEY,
+                base_url=res.get("base_url") or req.base_url,
+                model=res.get("model") or req.model,
+                mock_mode=False,
+            )
+            res["activated"] = True
+            res["ai"] = ai_state
+        except ValueError as exc:
+            res["ok"] = False
+            res["activated"] = False
+            res["detail"] = str(exc)
     else:
         res["activated"] = False
     return res
 
 
-@app.post("/api/settings/activate-ai")
-async def activate_ai(req: TestAIRequest) -> dict[str, Any]:
+@app.post("/api/settings/activate-ai", dependencies=[Depends(require_admin_if_configured)])
+async def activate_ai(request: Request, req: TestAIRequest) -> dict[str, Any]:
     return await test_ai(
+        request,
         TestAIRequest(
             api_key=req.api_key,
             base_url=req.base_url,
             model=req.model,
             activate=True,
-        )
+        ),
     )
 
 
-# ---------- Legacy Starter Compatibility Routes ----------
+# ---------- Secure SPA Static Hosting (Strict Path Traversal & /api/* 404 Protection) ----------
 
-@app.get("/api/chat/history")
-async def chat_history() -> dict[str, Any]:
-    return {"messages": db.get_messages(limit=60)}
-
-
-@app.delete("/api/chat/history")
-async def delete_chat_history() -> dict[str, Any]:
-    db.clear_messages()
-    return {"ok": True}
-
-
-@app.post("/api/chat")
-async def chat(req: ChatRequest) -> dict[str, Any]:
-    history = db.get_messages(limit=12)
-    messages = [{"role": m["role"], "content": m["content"]} for m in history]
-    messages.append({"role": "user", "content": req.message})
-
-    db.save_message("user", req.message, mode="user")
-    result = await ai_client.chat_completion(
-        messages=messages,
-        system_prompt=req.system_prompt or ai_client.DEFAULT_SYSTEM_PROMPT,
-        model=req.model,
-    )
-    db.save_message("assistant", result["reply"], mode=result["mode"])
-    return result
-
-
-@app.post("/api/analyze-file")
-async def analyze_file(
-    file: UploadFile = File(...),
-    instruction: str = Form(
-        default="این فایل را به صورت دقیق تحلیل کن و نکات کلیدی، ریسک‌ها و پیشنهادهای عملی را به فارسی برگردان."
-    ),
-) -> dict[str, Any]:
-    raw = await file.read()
-    if not raw:
-        raise HTTPException(status_code=400, detail="فایل ارسالی خالی است.")
-    if len(raw) > 15 * 1024 * 1024:
-        raise HTTPException(status_code=400, detail="حداکثر حجم مجاز فایل ۱۵ مگابایت است.")
-
-    filename = file.filename or "uploaded_file"
-    try:
-        parsed = file_parser.parse_uploaded_file(filename, raw)
-    except Exception as exc:
-        raise HTTPException(status_code=400, detail=f"خطا در خواندن فایل: {exc}") from exc
-
-    result = await ai_client.analyze_parsed_file(
-        filename=filename,
-        parsed=parsed,
-        instruction=instruction,
-    )
-
-    stored_parsed = {k: v for k, v in parsed.items() if k != "data_url"}
-    record_id = db.save_record(
-        filename=filename,
-        file_type=parsed.get("file_type", "unknown"),
-        summary=result["analysis"]["summary"],
-        payload={"parsed": stored_parsed, "analysis": result["analysis"]},
-        mode=result["mode"],
-    )
-
-    return {
-        "id": record_id,
-        "filename": filename,
-        "file_type": parsed.get("file_type"),
-        "parsed": stored_parsed,
-        "analysis": result["analysis"],
-        "mode": result["mode"],
-        "model": result["model"],
-        "latency_ms": result["latency_ms"],
-        "fallback_reason": result["fallback_reason"],
-    }
-
-
-@app.get("/api/records")
-async def list_records() -> dict[str, Any]:
-    return {"records": db.get_records(limit=25)}
-
-
-# Serve built frontend automatically when available (single-URL tunnel/demo!)
 FRONTEND_DIST = (BASE_DIR.parent / "frontend" / "dist").resolve()
 if FRONTEND_DIST.exists():
     assets_dir = FRONTEND_DIST / "assets"
@@ -1008,7 +974,30 @@ if FRONTEND_DIST.exists():
 
     @app.get("/{full_path:path}")
     async def serve_spa(full_path: str):
-        candidate = FRONTEND_DIST / full_path
-        if full_path and candidate.is_file():
-            return FileResponse(str(candidate))
+        clean_path = (full_path or "").lstrip("/")
+        # Never swallow API calls or missing static assets with index.html!
+        if clean_path == "api" or clean_path.startswith("api/"):
+            raise HTTPException(status_code=404, detail="مسیر API یافت نشد.")
+        if clean_path.startswith("assets/"):
+            raise HTTPException(status_code=404, detail="فایل ایستا یافت نشد.")
+
+        if clean_path:
+            # Reject backslashes, drive prefixes, dotfiles (.env, .git), or traversal escaping FRONTEND_DIST
+            parts = clean_path.split("/")
+            if (
+                "\\" in clean_path
+                or ":" in clean_path
+                or "\x00" in clean_path
+                or any(p in {".", ".."} or p.startswith(".") for p in parts)
+            ):
+                raise HTTPException(status_code=404, detail="فایل یافت نشد.")
+            try:
+                candidate = (FRONTEND_DIST / clean_path).resolve()
+            except Exception:
+                raise HTTPException(status_code=404, detail="فایل یافت نشد.")
+            if not candidate.is_relative_to(FRONTEND_DIST):
+                raise HTTPException(status_code=404, detail="فایل یافت نشد.")
+            if candidate.is_file():
+                return FileResponse(str(candidate))
+
         return FileResponse(str(FRONTEND_DIST / "index.html"))

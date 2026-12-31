@@ -1,14 +1,17 @@
 from __future__ import annotations
 
+import atexit
 import os
+import shutil
 import sys
 import tempfile
 from pathlib import Path
 
 sys.stdout.reconfigure(encoding="utf-8")
 
-# Isolate test DB from production data/app.db
-tmp_dir = Path(tempfile.mkdtemp(prefix="nabzmodir_test_"))
+# Isolate test DB from production data/app.db and clean up temp dir on exit
+tmp_dir = Path(tempfile.mkdtemp(prefix="modiryar_test_"))
+atexit.register(lambda: shutil.rmtree(tmp_dir, ignore_errors=True))
 os.environ["DB_PATH"] = str(tmp_dir / "test_app.db")
 os.environ["MOCK_MODE"] = "true"
 
@@ -25,16 +28,17 @@ def run_all_tests() -> None:
     assert gregorian_to_jalali(2026, 12, 31) == (1405, 10, 10), "Jalali conversion mismatch!"
     assert jalali_to_gregorian(1405, 10, 10) == (2026, 12, 31), "Jalali reverse mismatch!"
     assert parse_flexible_date("۱۴۰۵/۱۰/۱۰") == "2026-12-31"
+    assert parse_flexible_date("۱۴۰۵/۱۳/۰۱") is None, "Invalid Jalali month must return None!"
     assert is_iran_weekend("2026-12-31") is True  # Thursday
     assert is_iran_weekend("2026-12-30") is False  # Wednesday
 
-    sample_pii = "فروشگاه آنلاین کالامارکت با مسئولیت امیر کریمی (09123456782) و ایمیل ceo@kalamarket.ir"
+    sample_pii = "فروشگاه آنلاین کالامارکت با مسئولیت امیر کریمی (۰۹۱۲۳۴۵۶۷۸۲) و شماره تکراری ۰۹۱۲۳۴۵۶۷۸۲ و ایمیل ceo@kalamarket.ir"
     masked, rev_map, entities = mask_text(
         sample_pii,
         workspace={"name": "فروشگاه آنلاین کالامارکت"},
         team_members=[{"name": "امیر کریمی", "contact_hint": "09123456782"}],
     )
-    assert "امیر کریمی" not in masked and "09123456782" not in masked and "ceo@kalamarket.ir" not in masked
+    assert "امیر کریمی" not in masked and "۰۹۱۲۳۴۵۶۷۸۲" not in masked and "ceo@kalamarket.ir" not in masked
     assert unmask_obj(masked, rev_map) == sample_pii
     print(f"[PASS] Unit: Jalali (1405/10/10) + Iran Weekend + Privacy Shield ({len(entities)} entities masked & restored)")
 
@@ -42,6 +46,7 @@ def run_all_tests() -> None:
         # 1. Health & Workspaces
         r = client.get("/api/health")
         assert r.status_code == 200 and r.json()["status"] == "ok", r.text
+        assert "db_path" not in r.json(), "db_path must not be leaked in /api/health!"
         print(f"[PASS] GET /api/health -> {r.json()['app']} | mode={r.json()['mode']} | today={r.json()['today_jalali']}")
 
         r = client.get("/api/workspaces")
@@ -116,6 +121,7 @@ def run_all_tests() -> None:
         )
         assert r.status_code == 200, r.text
         corr = r.json()
+        assert corr["mode"] == "deterministic"
         assert len(corr["correlations"]) >= 2, corr
         print(f"[PASS] POST /api/context/correlate -> {len(corr['correlations'])} cross-source correlations found")
 
@@ -150,20 +156,28 @@ def run_all_tests() -> None:
         assert an_res["proposed_action"] is not None
         print(f"[PASS] POST /api/analyst/chat (Click-to-Ask) -> badges={len(an_res['evidence_badges'])}, action=OK")
 
-        # 9. Simulate Anomaly (Live Judge Wow Moment!) & Reset Scenario
+        # 9. Simulate Anomaly (strict valid key + 404 on invalid key) & Reset Scenario
+        r_bad = client.post(
+            "/api/metrics/simulate-anomaly",
+            json={"metric_key": "nonexistent_metric_xyz", "drop_percent": 40},
+        )
+        assert r_bad.status_code == 404, f"Expected 404 on unknown metric, got {r_bad.status_code}"
+
         r = client.post(
             "/api/metrics/simulate-anomaly",
-            json={"metric_key": "aov", "drop_percent": 40},
+            json={"metric_key": "orders_count", "drop_percent": 40},
         )
         assert r.status_code == 200, r.text
+        assert r.json()["metric_key"] == "orders_count"
         assert r.json()["created_action"]["priority_label"] == "URGENT"
-        print(f"[PASS] POST /api/metrics/simulate-anomaly -> injected AOV drop, created URGENT action")
+        print("[PASS] POST /api/metrics/simulate-anomaly -> 404 on invalid key + injected orders_count drop")
 
         r = client.post("/api/metrics/reset-scenario", json={})
         assert r.status_code == 200 and r.json()["ok"] is True
         print("[PASS] POST /api/metrics/reset-scenario -> cleanly restored seeded KalaMarket state")
 
-        # 10. Switch scenario to RayaPars & CafeDidar
+        # 10. Switch scenario to RayaPars & CafeDidar (and 404 on invalid workspace)
+        assert client.post("/api/workspaces/switch", json={"workspace_id": "invalid_ws_999"}).status_code == 404
         for slug in ("rayapars", "cafedidar", "kalamarket"):
             r = client.post("/api/workspaces/switch", json={"workspace_id": slug})
             assert r.status_code == 200 and r.json()["workspace"]["slug"] == slug
@@ -210,19 +224,15 @@ def run_all_tests() -> None:
             f"rial_converted={hyg['rial_to_toman_converted']}, KPIs={len(imp['kpis_created'])}"
         )
 
-        # 14. Sample File Download
+        # 14. Sample File Download & Security SPA 404 check
         r = client.get("/api/data/samples")
         assert r.status_code == 200 and len(r.json()["samples"]) >= 2
         r = client.get("/api/data/samples/sample-sales-dirty-iran.csv")
         assert r.status_code == 200 and "۱۴۰۵/۱۰/۱۰" in r.content.decode("utf-8-sig")
-        print("[PASS] GET /api/data/samples & download CSV OK")
+        assert client.get("/api/does-not-exist-xyz").status_code == 404
+        print("[PASS] GET /api/data/samples & /api/* 404 guard OK")
 
-        # 15. Legacy Starter Compatibility
-        r = client.post("/api/chat", json={"message": "تست سازگاری قبلی"})
-        assert r.status_code == 200 and r.json()["reply"]
-        print("[PASS] Legacy /api/chat backward-compatibility OK")
-
-    print("\n=== ALL 15 NABZMODIR BACKEND E2E CHECKS PASSED! ===")
+    print("\n=== ALL 14 MODIRYAR BACKEND E2E CHECKS PASSED! ===")
 
 
 if __name__ == "__main__":
