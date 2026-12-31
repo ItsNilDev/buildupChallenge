@@ -21,9 +21,9 @@ SYSTEM_CHIEF_OF_STAFF = (
     "شما «تحلیلگر هوشمند و دستیار اجرایی ارشد» مدیران کسب‌وکارهای ایرانی در سامانه «مدیریار» هستید.\n"
     "قوانین اکید و غیرقابل نقض:\n"
     "1. فقط و فقط به زبان فارسی روان، دقیق، ساختارمند و مدیریتی پاسخ دهید.\n"
-    "2. هرگز هیچ عددی از خودتان نسازید! تمام ارقام، درصدها، مبالغ تومان و Z-Scoreها باید دقیقاً مطابق JSON تاییدشده در ورودی باشند.\n"
+    "2. هرگز هیچ عددی از خودتان نسازید! تمام ارقام، درصدها و مبالغ تومان باید دقیقاً مطابق JSON تاییدشده در ورودی باشند.\n"
     "3. از کلی‌گویی پرهیز کنید؛ پاسخ باید شامل «تشخیص دقیق»، «علت ریشه‌ای بر اساس داده/پیام تیم» و «اقدام قابل اجرا» باشد.\n"
-    "4. هرگز از عبارت «امتیاز سلامت» استفاده نکنید؛ وضعیت را با تعداد بحران‌ها، درصد تغییر و اثر مالی توضیح دهید.\n"
+    "4. هرگز از عبارت‌های فنی و آماری مثل Z-Score یا سیگما یا امتیاز سلامت استفاده نکنید؛ وضعیت را با زبان ساده مدیریتی (تعداد ریسک‌ها، درصد تغییر و اثر مالی به تومان) توضیح دهید.\n"
     "5. اگر توکن‌های ناشناس‌سازی مانند [ORG_1] یا [MEMBER_1] دیدید، آن‌ها را عیناً در خروجی حفظ کنید.\n"
     "6. خروجی باید دقیقاً یک JSON معتبر مطابق اسکیمای خواسته‌شده باشد."
 )
@@ -141,9 +141,22 @@ def _get_client() -> AsyncOpenAI:
     return AsyncOpenAI(
         api_key=settings.AI_API_KEY,
         base_url=settings.AI_BASE_URL,
-        timeout=18.0,
+        timeout=25.0,
         max_retries=0,
     )
+
+
+def _extract_json_block(raw: str) -> str:
+    txt = (raw or "").strip()
+    if txt.startswith("```"):
+        txt = txt.strip("`")
+        if txt.lower().startswith("json"):
+            txt = txt[4:].strip()
+    start = txt.find("{")
+    end = txt.rfind("}")
+    if start != -1 and end != -1 and end > start:
+        return txt[start : end + 1]
+    return txt
 
 
 async def _call_structured_llm(
@@ -186,23 +199,33 @@ async def _call_structured_llm(
 
     try:
         client = _get_client()
-        resp = await client.chat.completions.create(
-            model=target_model,
-            messages=messages,
-            response_format={"type": "json_object"},
-            max_tokens=1100,
-            temperature=0.25,
-        )
-        raw = (resp.choices[0].message.content or "{}").strip()
-        if raw.startswith("```"):
-            raw = raw.strip("`")
-            if raw.lower().startswith("json"):
-                raw = raw[4:].strip()
-        parsed_dict = json.loads(raw)
-        if privacy_on and reverse_map:
-            parsed_dict = unmask_obj(parsed_dict, reverse_map)
-        validated = schema_cls.model_validate(parsed_dict)
-        return validated, "live", None, privacy_on, target_model
+        try:
+            resp = await client.chat.completions.create(
+                model=target_model,
+                messages=messages,
+                response_format={"type": "json_object"},
+                max_tokens=1100,
+                temperature=0.25,
+            )
+        except Exception:
+            resp = await client.chat.completions.create(
+                model=target_model,
+                messages=messages,
+                max_tokens=1100,
+                temperature=0.25,
+            )
+        raw = (resp.choices[0].message.content or "").strip()
+        try:
+            parsed_dict = json.loads(_extract_json_block(raw))
+            if privacy_on and reverse_map:
+                parsed_dict = unmask_obj(parsed_dict, reverse_map)
+            validated = schema_cls.model_validate(parsed_dict)
+            return validated, "live", None, privacy_on, target_model
+        except Exception:
+            if schema_cls is AnalystReplyLLM and raw:
+                plain = unmask_obj(raw, reverse_map) if (privacy_on and reverse_map) else raw
+                return AnalystReplyLLM(answer=str(plain)), "live", None, privacy_on, target_model
+            raise
     except Exception as exc:
         if not settings.AUTO_FALLBACK_ON_ERROR:
             raise
@@ -305,9 +328,8 @@ async def generate_morning_brief(
 
     risks: list[str] = []
     for an in anomalies[:3]:
-        z_txt = to_persian_digits(f"{an['z_score']:+.2f}")
         risks.append(
-            f"{an['metric_title']} به {an['formatted_actual']} رسید ({format_percent_signed(an['change_percent'])}، Z-Score: {z_txt}) — {an['root_cause_summary']}"
+            f"{an['metric_title']} به {an['formatted_actual']} رسید ({format_percent_signed(an['change_percent'])}) — {an['root_cause_summary']}"
         )
     if not risks:
         risks.append("در ۲۴ ساعت گذشته هیچ ناهنجاری بحرانی خارج از باند نرمال ثبت نشده است.")
@@ -366,6 +388,7 @@ async def answer_analyst_question(
     actions: list[dict[str, Any]] | None = None,
     history: list[dict[str, Any]] | None = None,
     model_override: str | None = None,
+    ops_snapshot: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     metrics = evaluation["metrics"]
     open_actions = [a for a in (actions or []) if a.get("status") not in {"DONE", "DISMISSED"}]
@@ -418,9 +441,25 @@ async def answer_analyst_question(
         else ""
     )
 
+    ops_block = ""
+    if ops_snapshot:
+        okpis = ops_snapshot.get("kpis") or {}
+        ssum = ops_snapshot.get("shipments_summary") or {}
+        bns = ops_snapshot.get("bottlenecks") or []
+        lstock = ops_snapshot.get("low_stock") or []
+        ops_block = (
+            f"داده عملیاتی زنده ({ops_snapshot.get('business_name', 'آوا')}): "
+            f"بانک={format_toman(okpis.get('bank_balance', 0))}، چک۷روزه={format_toman(okpis.get('upcoming_checks_7d', 0))}، "
+            f"مطالبات معوق={format_toman(okpis.get('overdue_receivables', 0))}، نرخ مرجوعی={okpis.get('return_rate_pct', 0)}٪، "
+            f"مرسولات={ssum.get('total', 0)} (تأخیر/مشکل={ssum.get('delayed', 0) + ssum.get('issue', 0)}، به‌موقع={ssum.get('on_time_rate_pct', 0)}٪)\n"
+            + ("گلوگاه ارسال: " + " | ".join(f"{b['province']}: {b['cause']}" for b in bns[:2]) + "\n" if bns else "")
+            + ("کالاهای کم‌موجود: " + "، ".join(f"{i['name']}({i['stock']})" for i in lstock[:3]) + "\n" if lstock else "")
+        )
+
     prompt = (
         f"کسب‌وکار: {workspace['name']} | تاریخ: {today_jalali_str()} | جمع اثر مالی اقدامات باز: {format_toman(total_financial_risk)}\n"
         f"{focus_line}\n"
+        f"{ops_block}"
         f"شاخص‌ها:\n" + "\n".join(kpi_lines) + "\n"
         f"پیام‌های تیم:\n" + ("\n".join(note_lines) or "ندارد") + "\n"
         f"اقدامات باز:\n" + ("\n".join(act_lines) or "ندارد") + "\n\n"
@@ -484,7 +523,33 @@ async def answer_analyst_question(
             "privacy_masked": privacy_masked,
         }
 
-    # ---------- Deep 6-Intent Deterministic Analytical Engine ----------
+    # ---------- Deep Operational + 6-Intent Deterministic Analytical Engine ----------
+    is_ops_q = any(
+        w in q
+        for w in [
+            "چک", "بانک", "مرسوله", "ارسال", "لجستیک", "اهواز", "تبریز", "خوزستان",
+            "بندرعباس", "تیپاکس", "پست", "چاپار", "باربری", "مرجوعی", "کابل", "هدفون", "پاوربانک", "بدهکار",
+        ]
+    )
+    if ops_snapshot and is_ops_q and not kpi_key and callable(ops_snapshot.get("ask_fallback")):
+        ops_ans = ops_snapshot["ask_fallback"](message)
+        sup = ops_ans.get("supporting_metrics") or []
+        return {
+            "answer": ops_ans.get("answer", ""),
+            "key_numbers": [{"label": m["label"], "value": m["value"]} for m in sup[:4]],
+            "evidence_badges": ["منبع: داده‌های عملیاتی زنده مدیریار (فروش، چک‌ها، انبار و مرسولات ۳۱ استان)"],
+            "follow_up_questions": [
+                "وضعیت چک‌های ۷ روز آینده و تراز بانک چطور است؟",
+                "گلوگاه ارسال استان‌های خوزستان و آذربایجان شرقی چیست؟",
+                "کدام کالاهای انبار در خطر اتمام موجودی هستند؟",
+            ],
+            "proposed_action": None,
+            "mode": mode,
+            "model": used_model,
+            "fallback_reason": fallback_reason,
+            "privacy_masked": privacy_masked,
+        }
+
     anomalies = evaluation["top_anomalies"]
     team = workspace.get("team_members", [])
     default_assignee = team[0]["name"] if team else "مدیر عملیات"
@@ -683,11 +748,16 @@ async def answer_analyst_question(
             )
         drivers_block = ("\n- **تفکیک عوامل مؤثر (Drivers):**\n" + "\n".join(drivers_lines)) if drivers_lines else ""
         corr_txt = f"\n- **تایید از پیام تیم ({linked_corr['linked_sender']}):** {linked_corr['root_cause_insight']}" if linked_corr else ""
-        z_focus_txt = to_persian_digits(f"{focus['z_score']:+.2f}")
+        status_fa = {
+            "CRITICAL": "بحرانی",
+            "WARNING": "نیازمند توجه",
+            "POSITIVE": "رشد مثبت",
+            "NORMAL": "عادی",
+        }.get(focus["status"], "عادی")
         answer_text = (
             f"### تحلیل ریشه‌ای شاخص «{focus['title']}»\n"
             f"- **وضعیت عددی:** مقدار فعلی **{focus['formatted_value']}** در برابر میانگین نرمال **{focus['formatted_baseline']}** "
-            f"(انحراف **{format_percent_signed(focus['change_percent'])}** و `Z-Score = {z_focus_txt}`).\n"
+            f"(انحراف **{format_percent_signed(focus['change_percent'])}** نسبت به روند عادی).\n"
             f"- **علت اصلی:** {focus['why_short']}"
             f"{drivers_block}{corr_txt}"
         )
@@ -695,7 +765,7 @@ async def answer_analyst_question(
             {"label": focus["title"], "value": focus["formatted_value"]},
             {"label": "میانگین بازه نرمال", "value": focus["formatted_baseline"]},
             {"label": "درصد انحراف", "value": format_percent_signed(focus["change_percent"])},
-            {"label": "امتیاز آماری Z-Score", "value": z_focus_txt},
+            {"label": "وضعیت شاخص", "value": status_fa},
         ]
         follow_ups = [
             "برنامه ضربتی ۴۸ ساعته برای رفع این بحران بده",
@@ -919,8 +989,14 @@ def build_executive_report(
         else "با اجرای اقدامات اولویت فوری در جدول فوق، بازگشت شاخص‌های بحرانی به محدوده نرمال طی ۷۲ ساعت پیش‌بینی می‌شود."
     )
 
+    status_label_map = {
+        "CRITICAL": "بحرانی",
+        "WARNING": "هشدار",
+        "POSITIVE": "رشد مثبت",
+        "NORMAL": "عادی",
+    }
     md_rows = "\n".join(
-        f"| {r['title']} | {r['actual']} | {r['baseline']} | {r['change']} | `{r['z_score']}` |"
+        f"| {r['title']} | {r['actual']} | {r['baseline']} | {r['change']} | {status_label_map.get(r['status'], 'عادی')} |"
         for r in kpi_table
     )
     md_events = "\n".join(f"- **{e['title']}**: {e['detail']} _({e['evidence']})_" for e in key_events)
@@ -934,7 +1010,7 @@ def build_executive_report(
         f"**بحران‌های فعال:** {to_persian_digits(health['critical_count'])} مورد\n\n"
         f"## خلاصه اجرایی\n{exec_summary}\n\n"
         f"## جدول وضعیت شاخص‌های کلیدی (KPI)\n"
-        f"| شاخص | مقدار فعلی | میانگین عادی | تغییر | Z-Score |\n"
+        f"| شاخص | مقدار فعلی | میانگین عادی | تغییر | وضعیت |\n"
         f"| :--- | :---: | :---: | :---: | :---: |\n"
         f"{md_rows}\n\n"
         f"## رویدادها و ناهنجاری‌های مهم\n{md_events}\n\n"

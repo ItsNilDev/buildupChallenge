@@ -11,7 +11,7 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import ai_client, db, file_parser, seed_loader
+from . import ai_client, db, file_parser, ops_routes, seed_loader
 from .ai import orchestrator
 from .ai.privacy_shield import build_privacy_preview
 from .analytics.data_hygiene import (
@@ -24,7 +24,7 @@ from .analytics.engine import (
     evaluate_workspace,
     run_what_if_simulation,
 )
-from .config import BASE_DIR, settings
+from .config import BASE_DIR, persist_ai_config, settings
 from .persian import format_metric_value, format_percent_signed, today_jalali_str
 
 
@@ -64,6 +64,8 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+app.include_router(ops_routes.router)
 
 
 # ---------- Helper ----------
@@ -176,6 +178,7 @@ class TestAIRequest(BaseModel):
     api_key: str | None = None
     base_url: str | None = None
     model: str | None = None
+    activate: bool = True
 
 
 # ---------- 0. Health ----------
@@ -649,6 +652,7 @@ async def analyst_chat(req: AnalystChatRequest) -> dict[str, Any]:
     prior_history = db.list_analyst_messages(ws["id"], limit=12)
 
     db.save_analyst_message(ws["id"], "user", req.message, {"kpi_key": req.kpi_key})
+    ops_snapshot = ops_routes.build_ops_context_snapshot()
     result = await orchestrator.answer_analyst_question(
         workspace=ws,
         evaluation=evaluation,
@@ -659,6 +663,7 @@ async def analyst_chat(req: AnalystChatRequest) -> dict[str, Any]:
         actions=actions,
         history=prior_history,
         model_override=req.model,
+        ops_snapshot=ops_snapshot,
     )
     db.save_analyst_message(
         ws["id"],
@@ -882,10 +887,34 @@ async def privacy_preview(workspace_id: str | None = Query(default=None)) -> dic
 
 @app.post("/api/settings/test-ai")
 async def test_ai(req: TestAIRequest) -> dict[str, Any]:
-    return await ai_client.test_connection(
+    res = await ai_client.test_connection(
         api_key=req.api_key,
         base_url=req.base_url,
         model=req.model,
+    )
+    if res.get("ok") and req.activate:
+        ai_state = persist_ai_config(
+            api_key=req.api_key if (req.api_key and req.api_key.strip()) else settings.AI_API_KEY,
+            base_url=res.get("base_url") or req.base_url,
+            model=res.get("model") or req.model,
+            mock_mode=False,
+        )
+        res["activated"] = True
+        res["ai"] = ai_state
+    else:
+        res["activated"] = False
+    return res
+
+
+@app.post("/api/settings/activate-ai")
+async def activate_ai(req: TestAIRequest) -> dict[str, Any]:
+    return await test_ai(
+        TestAIRequest(
+            api_key=req.api_key,
+            base_url=req.base_url,
+            model=req.model,
+            activate=True,
+        )
     )
 
 

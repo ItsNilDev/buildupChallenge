@@ -92,36 +92,36 @@ export default function MetricsPage({
       {/* Header Bar */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h2 className="text-xl font-extrabold text-slate-900 dark:text-white">
-            پایش ۳۰ روزه شاخص‌ها و کشف آماری ناهنجاری
+          <h2 className="text-base font-semibold text-slate-900">
+            پایش روند ۳۰ روزه شاخص‌ها
           </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            روی هر <strong className="text-rose-500">نقطه قرمز ناهنجاری</strong> در نمودار کلیک کنید تا پنل تحلیل ریشه (Root-Cause Drawer) باز شود.
+          <p className="text-xs text-slate-500 mt-1">
+            روی هر نقطه هشدار در نمودار کلیک کنید تا جزئیات علت تغییر باز شود
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           {metricsData?.iran_weekend_aware && (
-            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-cyan-500/10 border border-cyan-500/25 text-cyan-700 dark:text-cyan-300 text-xs font-bold">
-              <Calendar className="w-3.5 h-3.5" />
-              پنجشنبه/جمعه تفکیک‌شده (آستانه Z: {toFaDigits(metricsData.anomaly_sensitivity ?? 1.8)})
+            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-slate-600 text-xs font-medium">
+              <Calendar className="w-3.5 h-3.5 text-slate-400" />
+              تقویم پنجشنبه و جمعه ایران فعال
             </span>
           )}
 
           <button
             onClick={handleSimulate}
             disabled={simLoading}
-            className="px-3.5 py-2 rounded-xl bg-rose-500/12 hover:bg-rose-500/20 text-rose-600 dark:text-rose-300 border border-rose-500/30 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
+            className="px-3.5 py-2 rounded-lg bg-white hover:bg-slate-50 text-red-600 border border-slate-200 text-xs font-medium flex items-center gap-1.5 transition cursor-pointer"
           >
             {simLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Flame className="w-3.5 h-3.5" />}
-            تزریق بحران روی این شاخص
+            شبیه‌سازی افت شاخص
           </button>
 
           <button
             onClick={onResetScenario}
-            className="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
+            className="px-3 py-2 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-medium flex items-center gap-1.5 transition cursor-pointer"
           >
-            <RotateCcw className="w-3.5 h-3.5" />
+            <RotateCcw className="w-3.5 h-3.5 text-slate-500" />
             بازنشانی
           </button>
         </div>
@@ -136,28 +136,32 @@ export default function MetricsPage({
             <button
               key={m.key}
               onClick={() => setSelectedKey(m.key)}
-              className={`shrink-0 rounded-2xl px-4 py-3 border text-right transition cursor-pointer min-w-[175px] ${
+              className={`shrink-0 rounded-xl px-4 py-3 border text-start transition cursor-pointer min-w-[175px] ${
                 active
-                  ? 'bg-slate-900 dark:bg-amber-400 text-white dark:text-slate-950 border-slate-900 dark:border-amber-400 shadow-md'
-                  : 'bg-white dark:bg-slate-900/80 border-slate-200 dark:border-slate-800 hover:border-amber-400/60'
+                  ? 'bg-slate-900 text-white border-slate-900'
+                  : 'bg-white border-slate-200/80 hover:border-slate-300 text-slate-900'
               }`}
             >
               <div className="flex items-center justify-between gap-2 mb-1">
-                <span className="text-xs font-bold truncate">{m.title}</span>
-                <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${mStatus.dot}`} />
+                <span className="text-xs font-medium truncate">{m.title}</span>
+                <span className={`w-2 h-2 rounded-full shrink-0 ${mStatus.dot}`} />
               </div>
               <div className="flex items-baseline justify-between gap-2">
-                <span className="text-sm font-extrabold tabular-nums">
+                <span className="text-sm font-semibold tabular-nums">
                   {toFaDigits(m.formatted_value)}
                 </span>
-                <span
+                <bdi
                   dir="ltr"
-                  className={`text-[10px] font-mono ${
-                    active ? 'opacity-80' : 'text-slate-400'
+                  className={`text-[11px] font-medium tabular-nums ${
+                    active
+                      ? 'text-slate-300'
+                      : m.change_percent < 0
+                        ? 'text-red-600'
+                        : 'text-emerald-700'
                   }`}
                 >
-                  Z:{m.z_score}
-                </span>
+                  {formatSignedPercentFa(m.change_percent)}
+                </bdi>
               </div>
             </button>
           )
@@ -165,21 +169,22 @@ export default function MetricsPage({
       </div>
 
       {/* Main Chart Card */}
-      <div className="rounded-3xl bg-white/95 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800/90 p-5 sm:p-6 space-y-5 shadow-sm">
+      <div className="rounded-2xl bg-white border border-slate-200/80 p-5 sm:p-6 space-y-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="space-y-1.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <h3 className="text-lg font-extrabold text-slate-900 dark:text-white">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h3 className="text-base font-semibold text-slate-900">
                 {activeMetric.title}
               </h3>
-              <span className={`text-xs font-bold px-2.5 py-0.5 rounded-full border ${sm.badge}`}>
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600">
+                <span className={`w-2 h-2 rounded-full ${sm.dot}`} />
                 {sm.label}
               </span>
-              <span className="text-xs font-bold text-slate-500 dark:text-slate-400 tabular-nums">
-                انحراف: {formatSignedPercentFa(activeMetric.change_percent)}
+              <span className="text-xs font-semibold text-slate-700 tabular-nums">
+                تغییر: <bdi dir="ltr">{formatSignedPercentFa(activeMetric.change_percent)}</bdi>
               </span>
             </div>
-            <p className="text-xs text-slate-600 dark:text-slate-400 max-w-2xl leading-6">
+            <p className="text-xs text-slate-600 max-w-2xl leading-6">
               {activeMetric.why_short}
             </p>
           </div>
@@ -187,48 +192,56 @@ export default function MetricsPage({
           <div className="flex flex-wrap items-center gap-2">
             <button
               onClick={() => latestPoint && setDrawerPoint(latestPoint)}
-              className="px-3.5 py-2 rounded-xl bg-rose-500 hover:bg-rose-400 text-white text-xs font-extrabold flex items-center gap-1.5 shadow-sm transition cursor-pointer"
+              className="px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium flex items-center gap-1.5 transition cursor-pointer"
             >
-              <AlertOctagon className="w-4 h-4" />
-              باز کردن تحلیل ریشه (Root-Cause)
+              <AlertOctagon className="w-3.5 h-3.5" />
+              بررسی علت تغییر
             </button>
             <button
               onClick={() => onAskAnalyst(activeMetric)}
-              className="px-3.5 py-2 rounded-xl bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/35 text-amber-700 dark:text-amber-300 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
+              className="px-3.5 py-2 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-medium flex items-center gap-1.5 transition cursor-pointer"
             >
-              <HelpCircle className="w-4 h-4" />
+              <HelpCircle className="w-3.5 h-3.5 text-slate-500" />
               چرا این تغییر رخ داد؟
             </button>
           </div>
         </div>
 
-        {/* Stat Strip */}
+        {/* Stat Strip — plain executive labels, zero Z-Score / Greek symbols */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          <div className="rounded-2xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 p-3">
+          <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3">
             <span className="text-[11px] text-slate-500">مقدار روز آخر</span>
-            <p className="text-base font-extrabold text-slate-900 dark:text-white tabular-nums mt-0.5">
+            <p className="text-base font-semibold text-slate-900 tabular-nums mt-0.5">
               {toFaDigits(activeMetric.formatted_value)}
             </p>
           </div>
-          <div className="rounded-2xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 p-3">
-            <span className="text-[11px] text-slate-500">میانگین پایه (μ)</span>
-            <p className="text-base font-extrabold text-slate-900 dark:text-white tabular-nums mt-0.5">
+          <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3">
+            <span className="text-[11px] text-slate-500">میانگین عادی</span>
+            <p className="text-base font-semibold text-slate-900 tabular-nums mt-0.5">
               {activeMetric.formatted_baseline
                 ? toFaDigits(activeMetric.formatted_baseline)
                 : formatKpiValue(activeMetric.mean ?? activeMetric.baseline_mean, activeMetric.unit)}
             </p>
           </div>
-          <div className="rounded-2xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 p-3">
-            <span className="text-[11px] text-slate-500">باند نرمال آماری</span>
-            <p className="text-xs sm:text-sm font-extrabold text-cyan-600 dark:text-cyan-400 tabular-nums mt-1">
-              {formatKpiValue(activeMetric.lower_bound, activeMetric.unit)} —{' '}
+          <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3">
+            <span className="text-[11px] text-slate-500">محدوده نرمال</span>
+            <p className="text-xs sm:text-sm font-semibold text-slate-800 tabular-nums mt-1">
+              {formatKpiValue(activeMetric.lower_bound, activeMetric.unit)} تا{' '}
               {formatKpiValue(activeMetric.upper_bound, activeMetric.unit)}
             </p>
           </div>
-          <div className="rounded-2xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 p-3">
-            <span className="text-[11px] text-slate-500">امتیاز Z-Score</span>
-            <p dir="ltr" className="text-base font-extrabold text-amber-600 dark:text-amber-400 font-mono tabular-nums mt-0.5 text-right">
-              {activeMetric.z_score}
+          <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3">
+            <span className="text-[11px] text-slate-500">تغییر نسبت به روند عادی</span>
+            <p
+              className={`text-base font-semibold tabular-nums mt-0.5 ${
+                activeMetric.status === 'CRITICAL'
+                  ? 'text-red-600'
+                  : activeMetric.status === 'POSITIVE'
+                    ? 'text-emerald-700'
+                    : 'text-slate-900'
+              }`}
+            >
+              <bdi dir="ltr">{formatSignedPercentFa(activeMetric.change_percent)}</bdi>
             </p>
           </div>
         </div>
@@ -382,15 +395,15 @@ export default function MetricsPage({
       </div>
 
       {/* Detected Anomalies List */}
-      <div className="rounded-3xl bg-white/95 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800/90 p-5 space-y-3 shadow-sm">
+      <div className="rounded-2xl bg-white border border-slate-200/80 p-5 space-y-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
         <div className="flex items-center justify-between">
-          <h3 className="font-extrabold text-sm text-slate-900 dark:text-white flex items-center gap-2">
-            <AlertOctagon className="w-4 h-4 text-rose-500" />
-            ناهنجاری‌های ثبت‌شده در این شاخص ({toFaDigits(activeMetric.anomalies?.length || 0)} مورد)
+          <h3 className="font-semibold text-sm text-slate-900 flex items-center gap-2">
+            <span className="w-2 h-2 rounded-full bg-red-600" />
+            تغییرات غیرعادی ثبت‌شده ({toFaDigits(activeMetric.anomalies?.length || 0)} مورد)
           </h3>
           <span className="text-[11px] text-slate-500 flex items-center gap-1">
             <MousePointerClick className="w-3.5 h-3.5" />
-            برای بررسی ریشه کلیک کنید
+            برای بررسی علت کلیک کنید
           </span>
         </div>
 
@@ -403,26 +416,23 @@ export default function MetricsPage({
                 <button
                   key={an.id}
                   onClick={() => setDrawerPoint(matchingPt)}
-                  className="text-right rounded-2xl bg-rose-500/6 hover:bg-rose-500/12 border border-rose-500/25 p-4 flex items-center justify-between gap-3 transition cursor-pointer"
+                  className="text-start rounded-xl bg-slate-50 hover:bg-slate-100/80 border border-slate-200/80 p-4 flex items-center justify-between gap-3 transition cursor-pointer"
                 >
                   <div className="space-y-1">
                     <div className="flex items-center gap-2">
-                      <span className="text-xs font-extrabold text-slate-900 dark:text-white">
+                      <span className="text-xs font-semibold text-slate-900">
                         تاریخ {an.jalali}
                       </span>
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-600 dark:text-rose-300 tabular-nums">
+                      <bdi dir="ltr" className="text-xs font-semibold text-red-600 tabular-nums">
                         {formatSignedPercentFa(an.change_percent)}
-                      </span>
+                      </bdi>
                     </div>
-                    <p className="text-xs text-slate-600 dark:text-slate-400">
-                      مقدار: <strong>{toFaDigits(an.formatted_value ?? an.formatted_actual)}</strong> | Z-Score:{' '}
-                      <span dir="ltr" className="font-mono">
-                        {an.z_score}
-                      </span>
+                    <p className="text-xs text-slate-600">
+                      مقدار ثبت‌شده: <strong className="text-slate-900">{toFaDigits(an.formatted_value ?? an.formatted_actual)}</strong>
                     </p>
                   </div>
-                  <span className="text-xs font-bold text-rose-600 dark:text-rose-300 shrink-0">
-                    تحلیل ریشه ←
+                  <span className="text-xs font-medium text-slate-600 shrink-0">
+                    بررسی علت ←
                   </span>
                 </button>
               )
@@ -430,7 +440,7 @@ export default function MetricsPage({
           </div>
         ) : (
           <p className="text-xs text-slate-500 py-4 text-center">
-            در ۳۰ روز اخیر هیچ ناهنجاری خارج از باند نرمال برای این شاخص ثبت نشده است.
+            در ۳۰ روز اخیر هیچ تغییر غیرعادی خارج از محدوده نرمال ثبت نشده است.
           </p>
         )}
       </div>

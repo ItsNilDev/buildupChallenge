@@ -7,23 +7,27 @@ export function toFaDigits(value) {
 
 export function formatNumberFa(num, maxFraction = 0) {
   if (num === null || num === undefined || Number.isNaN(Number(num))) return '—'
-  const formatted = Number(num).toLocaleString('en-US', {
+  const n = Number(num)
+  const sign = n < 0 ? '−' : ''
+  const formatted = Math.abs(n).toLocaleString('en-US', {
     maximumFractionDigits: maxFraction,
   })
-  return toFaDigits(formatted)
+  return sign + toFaDigits(formatted)
 }
 
 export function formatToman(amount, compact = false) {
   if (amount === null || amount === undefined || Number.isNaN(Number(amount))) return '—'
   const n = Number(amount)
   const abs = Math.abs(n)
-  const sign = n < 0 ? '-' : ''
+  const sign = n < 0 ? '−' : ''
   if (compact) {
     if (abs >= 1_000_000_000) {
       return `${sign}${toFaDigits((abs / 1_000_000_000).toFixed(2).replace(/\.00$/, ''))} میلیارد تومان`
     }
     if (abs >= 1_000_000) {
-      return `${sign}${toFaDigits((abs / 1_000_000).toFixed(1).replace(/\.0$/, ''))} میلیون تومان`
+      const m = abs / 1_000_000
+      const txt = m >= 100 ? Math.round(m).toString() : m.toFixed(1).replace(/\.0$/, '')
+      return `${sign}${toFaDigits(txt)} میلیون تومان`
     }
     if (abs >= 1_000) {
       return `${sign}${toFaDigits(Math.round(abs / 1_000))} هزار تومان`
@@ -32,21 +36,35 @@ export function formatToman(amount, compact = false) {
   return `${sign}${formatNumberFa(Math.round(abs))} تومان`
 }
 
-export function formatPercentFa(val, showSign = true) {
-  if (val === null || val === undefined || Number.isNaN(Number(val))) return '—'
+export function formatShortToman(amount) {
+  if (amount === null || amount === undefined || Number.isNaN(Number(amount))) return '۰'
+  const n = Number(amount)
+  const abs = Math.abs(n)
+  const sign = n < 0 ? '−' : ''
+  if (abs >= 1_000_000_000) {
+    return `${sign}${toFaDigits((abs / 1_000_000_000).toFixed(1).replace(/\.0$/, ''))} میلیارد`
+  }
+  if (abs >= 1_000_000) {
+    const m = abs / 1_000_000
+    const txt = m >= 100 ? Math.round(m).toString() : m.toFixed(1).replace(/\.0$/, '')
+    return `${sign}${toFaDigits(txt)} میلیون`
+  }
+  if (abs >= 1_000) {
+    return `${sign}${toFaDigits(Math.round(abs / 1_000))} هزار`
+  }
+  return `${sign}${toFaDigits(Math.round(abs))}`
+}
+
+export function formatPercentFa(val, showSign = false) {
+  if (val === null || val === undefined || Number.isNaN(Number(val))) return '۰٪'
   const n = Number(val)
-  const sign = showSign && n > 0 ? '+' : n < 0 ? '-' : ''
   const abs = Math.abs(n).toFixed(1).replace(/\.0$/, '')
-  return `${toFaDigits(abs)}٪${sign === '+' ? '+' : sign === '-' ? '-' : ''}`
+  const sign = n < 0 ? '-' : showSign && n > 0 ? '+' : ''
+  return `${sign}${toFaDigits(abs)}٪`
 }
 
 export function formatSignedPercentFa(val) {
-  if (val === null || val === undefined || Number.isNaN(Number(val))) return '—'
-  const n = Number(val)
-  const abs = Math.abs(n).toFixed(1).replace(/\.0$/, '')
-  if (n > 0) return `+${toFaDigits(abs)}٪`
-  if (n < 0) return `-${toFaDigits(abs)}٪`
-  return `${toFaDigits(abs)}٪`
+  return formatPercentFa(val, true)
 }
 
 export function formatKpiValue(value, unit) {
@@ -60,36 +78,40 @@ export function formatKpiValue(value, unit) {
 export function getStatusMeta(status) {
   switch (status) {
     case 'CRITICAL':
+    case 'critical':
       return {
         label: 'بحرانی',
-        badge: 'bg-rose-500/15 text-rose-500 dark:text-rose-300 border-rose-500/30',
-        dot: 'bg-rose-500',
-        stroke: '#f43f5e',
-        ring: 'border-rose-500/40',
+        badge: 'bg-red-50 text-red-700 border-red-200',
+        dot: 'bg-red-600',
+        stroke: '#dc2626',
+        ring: 'border-red-200',
       }
     case 'WARNING':
+    case 'warning':
       return {
         label: 'هشدار',
-        badge: 'bg-amber-500/15 text-amber-600 dark:text-amber-300 border-amber-500/30',
-        dot: 'bg-amber-500',
-        stroke: '#f59e0b',
-        ring: 'border-amber-500/40',
+        badge: 'bg-amber-50 text-amber-800 border-amber-200',
+        dot: 'bg-amber-600',
+        stroke: '#d97706',
+        ring: 'border-amber-200',
       }
     case 'POSITIVE':
+    case 'ok':
+    case 'healthy':
       return {
-        label: 'فرصت رشد',
-        badge: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 border-emerald-500/30',
-        dot: 'bg-emerald-500',
-        stroke: '#10b981',
-        ring: 'border-emerald-500/40',
+        label: 'مطلوب',
+        badge: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+        dot: 'bg-emerald-600',
+        stroke: '#059669',
+        ring: 'border-emerald-200',
       }
     default:
       return {
         label: 'پایدار',
-        badge: 'bg-sky-500/15 text-sky-600 dark:text-sky-300 border-sky-500/30',
-        dot: 'bg-sky-500',
-        stroke: '#0ea5e9',
-        ring: 'border-slate-200 dark:border-slate-800',
+        badge: 'bg-slate-100 text-slate-700 border-slate-200',
+        dot: 'bg-blue-600',
+        stroke: '#2563eb',
+        ring: 'border-slate-200',
       }
   }
 }
@@ -97,27 +119,30 @@ export function getStatusMeta(status) {
 export function getPriorityMeta(priorityLabel) {
   switch (priorityLabel) {
     case 'URGENT':
+    case 'P0':
       return {
         label: 'فوری',
-        badge: 'bg-rose-500/15 text-rose-600 dark:text-rose-300 border-rose-500/35',
-        bar: 'bg-rose-500',
+        badge: 'bg-red-50 text-red-700 border-red-200',
+        bar: 'bg-red-600',
       }
     case 'HIGH':
+    case 'P1':
       return {
         label: 'بالا',
-        badge: 'bg-amber-500/15 text-amber-600 dark:text-amber-300 border-amber-500/35',
-        bar: 'bg-amber-500',
+        badge: 'bg-amber-50 text-amber-800 border-amber-200',
+        bar: 'bg-amber-600',
       }
     case 'MEDIUM':
+    case 'P2':
       return {
         label: 'متوسط',
-        badge: 'bg-sky-500/15 text-sky-600 dark:text-sky-300 border-sky-500/35',
-        bar: 'bg-sky-500',
+        badge: 'bg-blue-50 text-blue-700 border-blue-200',
+        bar: 'bg-blue-600',
       }
     default:
       return {
         label: 'کم',
-        badge: 'bg-slate-500/15 text-slate-600 dark:text-slate-300 border-slate-500/30',
+        badge: 'bg-slate-100 text-slate-600 border-slate-200',
         bar: 'bg-slate-400',
       }
   }
@@ -126,15 +151,16 @@ export function getPriorityMeta(priorityLabel) {
 export function getActionStatusMeta(status) {
   switch (status) {
     case 'APPROVED':
-      return { label: 'تأیید شده', badge: 'bg-sky-500/15 text-sky-600 dark:text-sky-300 border-sky-500/30' }
+      return { label: 'تأیید شده', badge: 'bg-blue-50 text-blue-700 border-blue-200' }
     case 'IN_PROGRESS':
-      return { label: 'در حال اجرا', badge: 'bg-violet-500/15 text-violet-600 dark:text-violet-300 border-violet-500/30' }
+      return { label: 'در حال اجرا', badge: 'bg-indigo-50 text-indigo-700 border-indigo-200' }
     case 'DONE':
-      return { label: 'انجام شد', badge: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 border-emerald-500/30' }
+    case 'done':
+      return { label: 'انجام شد', badge: 'bg-emerald-50 text-emerald-700 border-emerald-200' }
     case 'DISMISSED':
-      return { label: 'تعویق/بایگانی', badge: 'bg-slate-500/15 text-slate-500 dark:text-slate-400 border-slate-500/25' }
+      return { label: 'بایگانی', badge: 'bg-slate-100 text-slate-500 border-slate-200' }
     default:
-      return { label: 'پیشنهاد AI', badge: 'bg-amber-500/15 text-amber-600 dark:text-amber-300 border-amber-500/30' }
+      return { label: 'در انتظار بررسی', badge: 'bg-amber-50 text-amber-800 border-amber-200' }
   }
 }
 
@@ -145,7 +171,7 @@ export async function copyToClipboard(text) {
       return true
     }
   } catch {
-    // Fallback below
+    // fallback
   }
   const textarea = document.createElement('textarea')
   textarea.value = text

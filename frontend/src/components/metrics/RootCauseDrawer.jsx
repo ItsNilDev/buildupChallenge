@@ -52,7 +52,7 @@ export default function RootCauseDrawer({
     await onConvertToAction({
       title: `رفع ریشه ناهنجاری «${metric.title}» در تاریخ ${point.jalali}`,
       description: metric.why_short,
-      rationale: `انحراف ${formatSignedPercentFa(changePct)} با Z-Score برابر ${zVal} ثبت شده است.`,
+      rationale: `انحراف ${formatSignedPercentFa(changePct)} نسبت به میانگین عادی ثبت شده است.`,
       metric_key: metric.key,
       evidence_badge: metric.evidence_badge,
       impact_score: 9,
@@ -92,44 +92,44 @@ export default function RootCauseDrawer({
 
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-5 space-y-5">
-          {/* Core Math Stats */}
+          {/* Core Stats */}
           <div className="grid grid-cols-2 gap-3">
-            <div className="rounded-2xl bg-rose-500/8 border border-rose-500/25 p-3.5">
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">مقدار ثبت‌شده</p>
-              <p className="text-lg font-extrabold text-rose-600 dark:text-rose-400 tabular-nums mt-0.5">
+            <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3.5">
+              <p className="text-[11px] text-slate-500">مقدار ثبت‌شده</p>
+              <p className="text-lg font-semibold text-red-600 tabular-nums mt-0.5">
                 {formatKpiValue(point.value, metric.unit)}
               </p>
             </div>
-            <div className="rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 p-3.5">
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">محدوده نرمال مورد انتظار</p>
-              <p className="text-sm font-extrabold text-slate-900 dark:text-white tabular-nums mt-1">
+            <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3.5">
+              <p className="text-[11px] text-slate-500">محدوده نرمال مورد انتظار</p>
+              <p className="text-sm font-semibold text-slate-900 tabular-nums mt-1">
                 {formatKpiValue(point.lower_bound ?? metric.lower_bound, metric.unit)} تا{' '}
                 {formatKpiValue(point.upper_bound ?? metric.upper_bound, metric.unit)}
               </p>
             </div>
-            <div className="rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 p-3.5">
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">امتیاز آماری Z-Score</p>
-              <p dir="ltr" className="text-lg font-extrabold text-amber-600 dark:text-amber-400 font-mono tabular-nums mt-0.5 text-right">
-                {zVal}
+            <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3.5">
+              <p className="text-[11px] text-slate-500">وضعیت شاخص</p>
+              <p className="text-base font-semibold text-slate-900 mt-0.5">
+                {Math.abs(Number(zVal || 0)) >= 2.3 ? 'بحرانی' : Math.abs(Number(zVal || 0)) >= 1.6 ? 'نیازمند توجه' : 'عادی'}
               </p>
             </div>
-            <div className="rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 p-3.5">
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">انحراف از میانگین</p>
-              <p className="text-lg font-extrabold text-rose-600 dark:text-rose-400 tabular-nums mt-0.5">
+            <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3.5">
+              <p className="text-[11px] text-slate-500">انحراف از میانگین</p>
+              <p className="text-lg font-semibold text-red-600 tabular-nums mt-0.5">
                 {formatSignedPercentFa(changePct)}
               </p>
             </div>
           </div>
 
-          {/* Deterministic Evidence Badge */}
-          <div className="rounded-2xl bg-cyan-500/8 border border-cyan-500/25 p-3.5 flex items-start gap-2.5">
-            <ShieldCheck className="w-4 h-4 text-cyan-500 shrink-0 mt-0.5" />
+          {/* Evidence Summary */}
+          <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3.5 flex items-start gap-2.5">
+            <ShieldCheck className="w-4 h-4 text-slate-500 shrink-0 mt-0.5" />
             <div className="space-y-1">
-              <span className="text-[11px] font-extrabold text-cyan-700 dark:text-cyan-300">
-                نشان مدرک قطعی (Evidence Badge)
+              <span className="text-[11px] font-semibold text-slate-700">
+                مبنای محاسبه
               </span>
-              <p className="text-xs text-slate-700 dark:text-slate-300 leading-5">
-                {metric.evidence_badge}
+              <p className="text-xs text-slate-600 leading-5">
+                {String(metric.evidence_badge || '').replace(/\s*•\s*Z-Score:[^•]*/gi, '')}
               </p>
             </div>
           </div>
