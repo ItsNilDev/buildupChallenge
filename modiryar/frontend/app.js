@@ -24,6 +24,7 @@
     shipStatus: "in_transit",
     selectedAction: null,
     editingShipment: null,
+    activeRunwayLevers: new Set(),
     formsInitialized: false
   };
 
@@ -31,6 +32,7 @@
     overview: "داشبورد اصلی",
     messages: "پیام‌ها و هشدارها",
     shipments: "مرسولات سراسر ایران",
+    insights: "کانال‌ها و صدای مشتری",
     entry: "استودیو ثبت اطلاعات",
     finance: "مالی و چک‌ها",
     inventory: "انبار و فروش",
@@ -331,8 +333,10 @@
     renderMessages(data.messages || [], data.unread_messages_count || 0);
     renderAlerts(data.alerts || []);
     renderShipmentsView(data.shipments || {});
-    renderFinanceView(data.kpis || {}, data.records || {});
+    renderInsightsView(data.channel_radar || {}, data.voc_radar || {}, data.shipments || {});
+    renderFinanceView(data.kpis || {}, data.records || {}, data.cashflow_runway || {});
     renderInventoryView(data.kpis || {}, data.records || {});
+    renderTeamSla(data.team_sla || {});
     renderActions(data.actions || []);
     populateEntryFormDropdowns(data.records || {}, data.shipments || {});
     updateLiveEntryPreview();
@@ -1535,16 +1539,20 @@
       const qty = Number((document.getElementById("invQty") && document.getElementById("invQty").value) || 0);
       const price = Number((document.getElementById("invUnitPrice") && document.getElementById("invUnitPrice").value) || 0);
       const status = (document.getElementById("invStatus") && document.getElementById("invStatus").value) || "paid";
+      const channel = (document.getElementById("invChannel") && document.getElementById("invChannel").value) || "سایت شخصی";
       const total = qty * price;
       kvHtml = `
         <div class="preview-kv-grid">
           <div class="preview-kv"><span>جمع کل فاکتور</span><strong>${escapeHtml(formatToman(total))}</strong></div>
-          <div class="preview-kv"><span>نوع ثبت</span><strong>${status === "paid" ? "نقدی (افزایش بانک)" : status === "unpaid" ? "نسیه (افزایش مطالبات)" : "مرجوعی"}</strong></div>
+          <div class="preview-kv"><span>کانال / وضعیت</span><strong>${escapeHtml(channel)} • ${status === "paid" ? "نقدی" : status === "unpaid" ? "نسیه" : "مرجوعی"}</strong></div>
         </div>`;
       if (status === "returned") {
         risks.push({ cls: "risk-crit", text: "ثبت مرجوعی باعث افزایش نرخ مرجوعی و ارسال پیام هشدار می‌شود." });
       } else if (status === "unpaid") {
         risks.push({ cls: "risk-warn", text: "فاکتور نسیه به مانده مطالبات اضافه می‌شود." });
+      }
+      if (channel === "دیجی‌کالا") {
+        risks.push({ cls: "risk-warn", text: "کمیسیون ۱۴٪ دیجی‌کالا از حاشیه سود واقعی کسر می‌شود." });
       }
     } else if (tab === "check") {
       const type = (document.getElementById("chkType") && document.getElementById("chkType").value) || "payable_check";
@@ -1708,7 +1716,8 @@
       qty: Number(document.getElementById("invQty").value),
       unit_price: Number(document.getElementById("invUnitPrice").value),
       status: document.getElementById("invStatus").value,
-      return_reason: (document.getElementById("invReturnReason").value || "").trim()
+      return_reason: (document.getElementById("invReturnReason").value || "").trim(),
+      channel: (document.getElementById("invChannel") && document.getElementById("invChannel").value) || "سایت شخصی"
     };
     setLoading(true);
     try {
@@ -1792,9 +1801,388 @@
   }
 
   // =========================================================
-  // View 5: Finance & Checks
+  // View 3B: Feature #3 (Channel Radar) & Feature #4 (VoC)
   // =========================================================
-  function renderFinanceView(kpis, records) {
+  function renderInsightsView(channelRadar, vocRadar, shipments) {
+    renderChannelRadar(channelRadar || {});
+    renderVocRadar(vocRadar || {}, shipments || {});
+  }
+
+  function renderChannelRadar(radar) {
+    const banner = document.getElementById("channelHeadlineBanner");
+    const chartHost = document.getElementById("channelMarginChart");
+    const cardsHost = document.getElementById("channelCardsHost");
+    const channels = Array.isArray(radar.channels) ? radar.channels : [];
+
+    if (banner) {
+      banner.textContent = toPersianDigits(radar.headline_insight || "تحلیل سود واقعی کانال‌ها آماده است.");
+    }
+
+    if (chartHost) {
+      if (channels.length === 0) {
+        chartHost.innerHTML = '<div class="empty-state">داده‌ای نیست.</div>';
+      } else {
+        const width = 460;
+        const height = 240;
+        const padTop = 22;
+        const padBottom = 42;
+        const padLeft = 46;
+        const padRight = 16;
+        const plotW = width - padLeft - padRight;
+        const plotH = height - padTop - padBottom;
+        const maxGross = Math.max(1, ...channels.map((c) => Number(c.gross_sales || 0)));
+        const maxMargin = Math.max(30, ...channels.map((c) => Number(c.net_margin_pct || 0)));
+        const slotW = plotW / channels.length;
+        const bw = Math.min(26, slotW * 0.28);
+
+        const bars = channels
+          .map((c, idx) => {
+            const cx = padLeft + idx * slotW + slotW / 2;
+            const gH = Math.max(4, (Number(c.gross_sales || 0) / maxGross) * plotH);
+            const mVal = Math.max(0, Number(c.net_margin_pct || 0));
+            const mH = Math.max(4, (mVal / maxMargin) * plotH);
+            const mColor = c.status === "warning" ? "#dc2626" : c.status === "watch" ? "#d97706" : "#059669";
+            return `
+              <g>
+                <rect x="${(cx - bw - 3).toFixed(1)}" y="${(padTop + plotH - gH).toFixed(1)}" width="${bw}" height="${gH.toFixed(1)}" rx="5" fill="#93c5fd"/>
+                <text x="${(cx - bw / 2 - 3).toFixed(1)}" y="${(padTop + plotH - gH - 5).toFixed(1)}" text-anchor="middle" fill="#1d4ed8" font-size="9.5" font-weight="700">
+                  &#x2067;${escapeHtml(formatShortToman(c.gross_sales || 0))}&#x2069;
+                </text>
+                <rect x="${(cx + 3).toFixed(1)}" y="${(padTop + plotH - mH).toFixed(1)}" width="${bw}" height="${mH.toFixed(1)}" rx="5" fill="${mColor}"/>
+                <text x="${(cx + bw / 2 + 3).toFixed(1)}" y="${(padTop + plotH - mH - 5).toFixed(1)}" text-anchor="middle" fill="${mColor}" font-size="10" font-weight="800">
+                  &#x2067;${escapeHtml(formatPercent(mVal))}&#x2069;
+                </text>
+                <text x="${cx.toFixed(1)}" y="${(padTop + plotH + 20).toFixed(1)}" text-anchor="middle" fill="#0f172a" font-size="11" font-weight="700">
+                  &#x2067;${escapeHtml(c.channel || "")}&#x2069;
+                </text>
+              </g>`;
+          })
+          .join("");
+
+        chartHost.innerHTML = `
+          <svg viewBox="0 0 ${width} ${height}" role="img" aria-label="مقایسه فروش اسمی و حاشیه سود واقعی کانال‌ها">
+            <line x1="${padLeft}" y1="${padTop + plotH}" x2="${width - padRight}" y2="${padTop + plotH}" stroke="#cbd5e1" stroke-width="1.2"/>
+            ${bars}
+            <rect x="120" y="${height - 13}" width="10" height="8" rx="2" fill="#93c5fd"/>
+            <text x="135" y="${height - 5}" text-anchor="start" fill="#475569" font-size="10">&#x2067;فروش اسمی&#x2069;</text>
+            <rect x="240" y="${height - 13}" width="10" height="8" rx="2" fill="#059669"/>
+            <text x="255" y="${height - 5}" text-anchor="start" fill="#475569" font-size="10">&#x2067;حاشیه سود واقعی٪&#x2069;</text>
+          </svg>`;
+      }
+    }
+
+    if (cardsHost) {
+      cardsHost.innerHTML = channels
+        .map((c) => {
+          const stCls = c.status === "warning" ? "tag-rose" : c.status === "watch" ? "tag-amber" : "tag-emerald";
+          const stLabel = c.status === "warning" ? "سود پایین" : c.status === "watch" ? "متوسط" : "پرسود";
+          return `
+            <div class="channel-card ch-${escapeHtml(c.status || "watch")}">
+              <div class="channel-card-top">
+                <strong>${escapeHtml(c.channel)}</strong>
+                <span class="tag ${stCls}">${stLabel} • ${formatPercent(c.net_margin_pct)}</span>
+              </div>
+              <div class="channel-metrics-row">
+                <span>فروش: <strong>${escapeHtml(formatShortToman(c.gross_sales))}</strong></span>
+                <span>سود خالص: <strong>${escapeHtml(formatShortToman(c.net_profit))}</strong></span>
+              </div>
+              <div class="channel-metrics-row">
+                <span>کمیسیون: ${formatPercent(c.commission_pct)}</span>
+                <span>مرجوعی: ${formatPercent(c.return_rate_pct)}</span>
+              </div>
+              <div class="channel-insight-line">${escapeHtml(toPersianDigits(c.insight || ""))}</div>
+            </div>`;
+        })
+        .join("");
+    }
+  }
+
+  function renderVocRadar(voc, shipments) {
+    const ratingPill = document.getElementById("vocAvgRatingPill");
+    const strip = document.getElementById("vocSentimentStrip");
+    const clustersHost = document.getElementById("vocClustersHost");
+    const recentHost = document.getElementById("vocRecentHost");
+    const fbProvSel = document.getElementById("fbProvince");
+
+    if (fbProvSel && fbProvSel.options.length === 0) {
+      const allProvs = Array.isArray(shipments.all_provinces) ? shipments.all_provinces : [];
+      if (allProvs.length > 0) {
+        fbProvSel.innerHTML = allProvs
+          .map((p) => `<option value="${escapeHtml(p.province)}">${escapeHtml(p.province)}</option>`)
+          .join("");
+        fbProvSel.value = "تهران";
+      }
+    }
+
+    const avg = Number(voc.avg_rating || 0);
+    if (ratingPill) {
+      ratingPill.textContent = `امتیاز ${toPersianDigits(avg.toFixed(1))} از ۵ (${toPersianDigits(voc.total_feedback || 0)} نظر)`;
+      ratingPill.className = `tag ${avg >= 4 ? "tag-emerald" : avg >= 3 ? "tag-amber" : "tag-rose"}`;
+    }
+
+    if (strip) {
+      const pos = Number(voc.positive_pct || 0);
+      const neu = Number(voc.neutral_pct || 0);
+      const neg = Number(voc.negative_pct || 0);
+      strip.innerHTML = `
+        <span class="tag tag-emerald">مثبت ${formatPercent(pos)}</span>
+        <span class="tag tag-slate">خنثی ${formatPercent(neu)}</span>
+        <span class="tag tag-rose">منفی ${formatPercent(neg)}</span>
+        <div class="voc-bar-track" aria-label="توزیع احساسات مشتریان">
+          <div class="voc-seg-pos" style="width:${pos}%"></div>
+          <div class="voc-seg-neu" style="width:${neu}%"></div>
+          <div class="voc-seg-neg" style="width:${neg}%"></div>
+        </div>`;
+    }
+
+    const culpritTypeFa = { product: "محصول", carrier: "شرکت حمل", province: "استان" };
+    const clusters = Array.isArray(voc.clusters) ? voc.clusters : [];
+    if (clustersHost) {
+      clustersHost.innerHTML =
+        clusters.length === 0
+          ? '<div class="empty-state">خوشه شکایتی ثبت نشده است.</div>'
+          : clusters
+              .map((cl) => {
+                const sev = cl.severity || "warning";
+                const sevCls = sev === "critical" ? "tag-rose" : sev === "warning" ? "tag-amber" : "tag-sky";
+                const quotes = Array.isArray(cl.sample_quotes) ? cl.sample_quotes : [];
+                return `
+              <div class="voc-cluster-card sev-${escapeHtml(sev)}">
+                <div class="diag-head">
+                  <strong>${escapeHtml(cl.category)}</strong>
+                  <span class="tag ${sevCls}">${toPersianDigits(cl.count)} مورد (${formatPercent(cl.share_pct)})</span>
+                </div>
+                <div style="margin-bottom:7px;font-size:0.78rem;">
+                  <span class="tag tag-navy">${culpritTypeFa[cl.top_culprit_type] || "عامل"}: ${escapeHtml(cl.top_culprit)}</span>
+                </div>
+                <details class="review-details" style="margin:0;">
+                  <summary>جزئیات و نمونه‌نظرات ▾</summary>
+                  <div class="details-body">
+                    <ul style="margin:0 0 6px;padding-right:16px;">
+                      ${quotes.map((q) => `<li>«${escapeHtml(toPersianDigits(q))}»</li>`).join("")}
+                    </ul>
+                    <div class="diag-rec"><strong>راهکار:</strong> ${escapeHtml(toPersianDigits(cl.recommended_fix || ""))}</div>
+                  </div>
+                </details>
+              </div>`;
+              })
+              .join("");
+    }
+
+    const recents = Array.isArray(voc.recent_items) ? voc.recent_items : [];
+    if (recentHost) {
+      recentHost.innerHTML = recents
+        .map((r) => {
+          const rCls = r.rating <= 2 ? "tag-rose" : r.rating === 3 ? "tag-amber" : "tag-emerald";
+          return `
+            <div class="voc-recent-item">
+              <div>
+                <strong>${escapeHtml(r.product_name)}</strong>
+                <span class="muted-small"> • ${escapeHtml(r.channel)} • ${escapeHtml(r.province)}</span>
+                <div style="color:#334155;margin-top:2px;">${escapeHtml(toPersianDigits(r.comment))}</div>
+              </div>
+              <span class="tag ${rCls}" style="align-self:start;">★ ${toPersianDigits(r.rating)}</span>
+            </div>`;
+        })
+        .join("");
+    }
+  }
+
+  async function submitFeedbackForm(evt) {
+    evt.preventDefault();
+    const payload = {
+      channel: document.getElementById("fbChannel").value,
+      product_name: (document.getElementById("fbProduct").value || "").trim(),
+      province: document.getElementById("fbProvince").value || "تهران",
+      rating: Number(document.getElementById("fbRating").value || 3),
+      category: document.getElementById("fbCategory").value,
+      comment: (document.getElementById("fbComment").value || "").trim()
+    };
+    setLoading(true);
+    try {
+      const res = await apiRequest("/api/entries/feedback", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      document.getElementById("fbComment").value = "";
+      await handleMutationResult(res, "بازخورد مشتری در رادار ثبت شد.");
+    } catch (err) {
+      showToast(`خطا: ${err.message}`, "error");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  // =========================================================
+  // View 5: Finance, Checks & Feature #2 (30-Day Cashflow Runway)
+  // =========================================================
+  function renderCashflowRunway(runway) {
+    const chartHost = document.getElementById("runwayChartHost");
+    const leversHost = document.getElementById("runwayLeversHost");
+    const pillsHost = document.getElementById("runwaySummaryPills");
+    const wrap = document.getElementById("runwayChartWrap");
+    const tooltip = document.getElementById("runwayTooltip");
+    if (!chartHost) return;
+
+    const baseDays = Array.isArray(runway.days) ? runway.days : [];
+    const levers = Array.isArray(runway.sim_levers) ? runway.sim_levers : [];
+    if (baseDays.length === 0) {
+      chartHost.innerHTML = '<div class="empty-state">داده‌ای برای پیش‌بینی ۳۰ روزه موجود نیست.</div>';
+      return;
+    }
+
+    // Prune stale active lever IDs
+    const validIds = new Set(levers.map((l) => l.id));
+    [...STATE.activeRunwayLevers].forEach((id) => {
+      if (!validIds.has(id)) STATE.activeRunwayLevers.delete(id);
+    });
+
+    // Apply toggled What-If levers live in-browser!
+    const simDays = baseDays.map((d) => ({ ...d }));
+    levers.forEach((lv) => {
+      if (!STATE.activeRunwayLevers.has(lv.id)) return;
+      const startDay = Number(lv.day_offset || 1);
+      const amt = Number(lv.amount || 0);
+      if (lv.kind === "collect_receivable") {
+        simDays.forEach((d) => {
+          if (d.day_offset >= startDay) d.balance += amt;
+        });
+      } else if (lv.kind === "delay_check") {
+        // Defer check outflow by 12 days so immediate danger window clears
+        simDays.forEach((d) => {
+          if (d.day_offset >= startDay && d.day_offset < startDay + 12) d.balance += amt;
+        });
+      }
+    });
+
+    simDays.forEach((d) => {
+      d.is_danger = d.balance < 0;
+    });
+
+    const minBal = Math.min(...simDays.map((d) => d.balance));
+    const maxBal = Math.max(10_000_000, ...simDays.map((d) => d.balance));
+    const dangerCount = simDays.filter((d) => d.balance < 0).length;
+    const firstDanger = simDays.find((d) => d.balance < 0);
+
+    if (pillsHost) {
+      pillsHost.innerHTML = `
+        <span class="tag tag-sky">مانده فعلی: ${escapeHtml(formatShortToman(runway.starting_balance || 0))}</span>
+        <span class="tag ${minBal < 0 ? "tag-rose" : "tag-emerald"}">کف ۳۰ روزه: ${escapeHtml(formatShortToman(minBal))}</span>
+        <span class="tag ${dangerCount > 0 ? "tag-rose" : "tag-emerald"}">${dangerCount > 0 ? `${toPersianDigits(dangerCount)} روز خطر (از ${escapeHtml(firstDanger.date_label)})` : "بدون روز خطر ✓"}</span>
+      `;
+    }
+
+    const width = 760;
+    const height = 240;
+    const padTop = 18;
+    const padRight = 18;
+    const padBottom = 34;
+    const padLeft = 72;
+    const plotW = width - padLeft - padRight;
+    const plotH = height - padTop - padBottom;
+
+    const yMin = Math.min(0, Math.floor(minBal / 20_000_000) * 20_000_000 - 10_000_000);
+    const yMax = Math.ceil(maxBal / 20_000_000) * 20_000_000 + 10_000_000;
+    const yRange = Math.max(1, yMax - yMin);
+    const yOf = (val) => padTop + plotH - ((val - yMin) / yRange) * plotH;
+    const xOf = (idx) => padLeft + (idx / Math.max(1, simDays.length - 1)) * plotW;
+    const zeroY = yOf(0);
+
+    const pts = simDays.map((d, i) => ({ x: xOf(i), y: yOf(d.balance), d }));
+    const linePath = pts.map((p, i) => `${i === 0 ? "M" : "L"} ${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
+    const areaPath = `${linePath} L ${pts[pts.length - 1].x.toFixed(1)},${zeroY.toFixed(1)} L ${pts[0].x.toFixed(1)},${zeroY.toFixed(1)} Z`;
+
+    const yTicks = [yMin, 0, Math.round(yMax / 2), yMax];
+    const gridSvg = yTicks
+      .map((v) => {
+        const y = yOf(v);
+        const isZero = v === 0;
+        return `
+          <line x1="${padLeft}" y1="${y.toFixed(1)}" x2="${width - padRight}" y2="${y.toFixed(1)}"
+                stroke="${isZero ? "#dc2626" : "#e2e8f0"}" stroke-width="${isZero ? "1.6" : "1"}" stroke-dasharray="${isZero ? "5 4" : "3 4"}"/>
+          <text x="${padLeft - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" fill="${isZero ? "#dc2626" : "#64748b"}" font-size="10.5" font-weight="${isZero ? "800" : "600"}">
+            &#x2067;${isZero ? "۰ تومان" : escapeHtml(formatShortToman(v))}&#x2069;
+          </text>`;
+      })
+      .join("");
+
+    const colW = plotW / simDays.length;
+    const hitsSvg = pts
+      .map((p, idx) => {
+        const showX = idx === 0 || idx === simDays.length - 1 || idx % 5 === 0;
+        const dotColor = p.d.balance < 0 ? "#dc2626" : "#059669";
+        const hasEvent = Array.isArray(p.d.events) && p.d.events.some((e) => e.type !== "sales");
+        return `
+          <g class="runway-day-hit" data-ridx="${idx}" style="cursor:pointer;">
+            <rect x="${(p.x - colW / 2).toFixed(1)}" y="${padTop}" width="${colW.toFixed(1)}" height="${plotH}" fill="transparent"/>
+            ${p.d.balance < 0 || hasEvent ? `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${p.d.balance < 0 ? "4.2" : "3.4"}" fill="${dotColor}" stroke="#ffffff" stroke-width="1.5"/>` : ""}
+            ${showX ? `<text x="${p.x.toFixed(1)}" y="${(padTop + plotH + 19).toFixed(1)}" text-anchor="middle" fill="#64748b" font-size="10">&#x2067;${escapeHtml(toPersianDigits(p.d.date_label))}&#x2069;</text>` : ""}
+          </g>`;
+      })
+      .join("");
+
+    const strokeColor = dangerCount > 0 ? "#2563eb" : "#059669";
+    chartHost.innerHTML = `
+      <svg viewBox="0 0 ${width} ${height}" role="img" aria-label="نمودار پیش‌بینی ۳۰ روزه نقدینگی">
+        <defs>
+          <clipPath id="clipAboveZero"><rect x="${padLeft}" y="${padTop}" width="${plotW}" height="${Math.max(0, zeroY - padTop).toFixed(1)}"/></clipPath>
+          <clipPath id="clipBelowZero"><rect x="${padLeft}" y="${zeroY.toFixed(1)}" width="${plotW}" height="${Math.max(0, padTop + plotH - zeroY).toFixed(1)}"/></clipPath>
+        </defs>
+        ${gridSvg}
+        <path d="${areaPath}" fill="rgba(16, 185, 129, 0.16)" clip-path="url(#clipAboveZero)"/>
+        <path d="${areaPath}" fill="rgba(220, 38, 38, 0.24)" clip-path="url(#clipBelowZero)"/>
+        <path d="${linePath}" fill="none" stroke="${strokeColor}" stroke-width="2.4" stroke-linejoin="round"/>
+        ${hitsSvg}
+      </svg>`;
+
+    if (tooltip && wrap) {
+      chartHost.querySelectorAll(".runway-day-hit").forEach((el) => {
+        el.addEventListener("mouseenter", (evt) => {
+          const d = simDays[Number(el.dataset.ridx)];
+          if (!d) return;
+          const evs = (d.events || [])
+            .map((e) => `<div style="font-size:0.71rem;color:#cbd5e1;">• ${escapeHtml(toPersianDigits(e.label))} (${escapeHtml(formatShortToman(e.amount))})</div>`)
+            .join("");
+          tooltip.innerHTML = `
+            <div style="font-weight:800;color:#93c5fd;">روز ${toPersianDigits(d.day_offset)} — ${escapeHtml(toPersianDigits(d.date_label))}</div>
+            <div>مانده: <strong style="color:${d.balance < 0 ? "#fca5a5" : "#6ee7b7"};">${escapeHtml(formatToman(d.balance))}</strong></div>
+            ${evs}
+          `;
+          tooltip.classList.remove("hidden");
+          positionTooltip(evt, wrap, tooltip);
+        });
+        el.addEventListener("mousemove", (evt) => positionTooltip(evt, wrap, tooltip));
+        el.addEventListener("mouseleave", () => tooltip.classList.add("hidden"));
+      });
+    }
+
+    if (leversHost) {
+      leversHost.innerHTML = levers
+        .map((lv) => {
+          const checked = STATE.activeRunwayLevers.has(lv.id);
+          return `
+            <label class="lever-chip ${checked ? "is-active" : ""}">
+              <input type="checkbox" data-lever-id="${escapeHtml(lv.id)}" ${checked ? "checked" : ""}>
+              <span>${escapeHtml(toPersianDigits(lv.label))}</span>
+              <span class="lever-amount">+${escapeHtml(formatShortToman(lv.amount))}</span>
+            </label>`;
+        })
+        .join("");
+
+      leversHost.querySelectorAll("[data-lever-id]").forEach((cb) => {
+        cb.addEventListener("change", () => {
+          const id = cb.dataset.leverId;
+          if (cb.checked) STATE.activeRunwayLevers.add(id);
+          else STATE.activeRunwayLevers.delete(id);
+          renderCashflowRunway(runway);
+        });
+      });
+    }
+  }
+
+  function renderFinanceView(kpis, records, runway) {
+    renderCashflowRunway(runway || {});
     const kpiHost = document.getElementById("financeKpiStrip");
     const bank = Number(kpis.bank_balance || 0);
     const checks7d = Number(kpis.upcoming_checks_7d || 0);
@@ -2000,6 +2388,192 @@
     } finally {
       setLoading(false);
     }
+  }
+
+  // =========================================================
+  // Feature #8: Team SLA & Bottleneck Tracker (in Actions view)
+  // =========================================================
+  function renderTeamSla(sla) {
+    const pillsHost = document.getElementById("teamSlaSummaryPills");
+    const unitsHost = document.getElementById("teamSlaUnitsHost");
+    const tbody = document.getElementById("teamSlaTasksBody");
+    if (!unitsHost || !tbody) return;
+
+    const units = Array.isArray(sla.units) ? sla.units : [];
+    const tasks = Array.isArray(sla.tasks) ? sla.tasks : [];
+
+    if (pillsHost) {
+      const comp = Number(sla.overall_compliance_pct || 0);
+      pillsHost.innerHTML = `
+        <span class="tag ${comp >= 75 ? "tag-emerald" : comp >= 50 ? "tag-amber" : "tag-rose"}">انطباق SLA: ${formatPercent(comp)}</span>
+        <span class="tag ${Number(sla.overdue_total || 0) > 0 ? "tag-rose" : "tag-emerald"}">${toPersianDigits(sla.overdue_total || 0)} معوق</span>
+        <span class="tag tag-navy">گلوگاه: ${escapeHtml(sla.bottleneck_unit || "—")}</span>
+      `;
+    }
+
+    unitsHost.innerHTML = units
+      .map((u) => {
+        const comp = Math.max(0, Math.min(100, Number(u.sla_compliance_pct || 0)));
+        const stCls = u.status === "critical" ? "tag-rose" : u.status === "warning" ? "tag-amber" : "tag-emerald";
+        return `
+          <div class="sla-unit-card sla-${escapeHtml(u.status || "ok")}">
+            <div class="channel-card-top">
+              <strong>${escapeHtml(u.unit)}</strong>
+              <span class="tag ${stCls}">${formatPercent(comp)}</span>
+            </div>
+            <div class="muted-small">سرپرست: ${escapeHtml(u.lead_name)}</div>
+            <div class="mini-bar-track"><div class="mini-bar-fill" style="width:${comp}%;background:${scoreColor(comp)};"></div></div>
+            <div class="channel-metrics-row">
+              <span>باز: ${toPersianDigits(u.open_tasks)} (معوق: ${toPersianDigits(u.overdue_tasks)})</span>
+              <span>میانگین: ${toPersianDigits(Number(u.avg_resolution_hours || 0).toFixed(1))}س</span>
+            </div>
+            <div class="channel-insight-line">${escapeHtml(toPersianDigits(u.bottleneck_note || ""))}</div>
+          </div>`;
+      })
+      .join("");
+
+    const unitNames = units.map((u) => u.unit);
+    tbody.innerHTML =
+      tasks.length === 0
+        ? '<tr><td colspan="5"><div class="empty-state">وظیفه‌ای ثبت نشده است.</div></td></tr>'
+        : tasks
+            .map((t) => {
+              const isDone = t.status === "done";
+              const pCls = (t.priority || "P2").toLowerCase();
+              const statusTag = isDone
+                ? '<span class="tag tag-emerald">تکمیل</span>'
+                : t.status === "nudged"
+                ? '<span class="tag tag-amber">تذکر ارسال شد</span>'
+                : '<span class="tag tag-slate">باز</span>';
+
+              const opts = unitNames
+                .map((un) => `<option value="${escapeHtml(un)}" ${un === t.unit ? "selected" : ""}>${escapeHtml(un)}</option>`)
+                .join("");
+
+              return `
+                <tr>
+                  <td>
+                    <span class="priority-badge ${pCls}" style="margin-left:6px;">${escapeHtml(t.priority)}</span>
+                    <strong>${escapeHtml(toPersianDigits(t.title))}</strong>
+                  </td>
+                  <td>
+                    <select class="select-input sla-select-sm" data-reassign-task="${escapeHtml(t.task_id)}" ${isDone ? "disabled" : ""}>
+                      ${opts}
+                    </select>
+                  </td>
+                  <td>
+                    <span class="tag ${t.is_overdue && !isDone ? "tag-rose" : "tag-slate"}">
+                      ${toPersianDigits(t.elapsed_hours)} / ${toPersianDigits(t.sla_hours)} ساعت
+                    </span>
+                  </td>
+                  <td>${statusTag}</td>
+                  <td>
+                    <div class="row-actions">
+                      ${!isDone ? `<button type="button" class="btn btn-secondary btn-xs" data-nudge-task="${escapeHtml(t.task_id)}">🔔 تذکر</button>` : ""}
+                      ${!isDone ? `<button type="button" class="btn btn-emerald btn-xs" data-complete-task="${escapeHtml(t.task_id)}">✅ تکمیل</button>` : '<span class="muted-small">—</span>'}
+                    </div>
+                  </td>
+                </tr>`;
+            })
+            .join("");
+
+    tbody.querySelectorAll("[data-nudge-task]").forEach((btn) => {
+      btn.addEventListener("click", () => teamTaskAction(btn.dataset.nudgeTask, "nudge"));
+    });
+    tbody.querySelectorAll("[data-complete-task]").forEach((btn) => {
+      btn.addEventListener("click", () => teamTaskAction(btn.dataset.completeTask, "complete"));
+    });
+    tbody.querySelectorAll("[data-reassign-task]").forEach((sel) => {
+      sel.addEventListener("change", () => teamTaskAction(sel.dataset.reassignTask, "reassign", { unit: sel.value }));
+    });
+  }
+
+  async function teamTaskAction(taskId, action, bodyObj = null) {
+    setLoading(true);
+    try {
+      const opts = { method: "POST" };
+      if (bodyObj) {
+        opts.headers = { "Content-Type": "application/json" };
+        opts.body = JSON.stringify(bodyObj);
+      }
+      const res = await apiRequest(`/api/team/tasks/${encodeURIComponent(taskId)}/${action}`, opts);
+      await handleMutationResult(res, "وضعیت وظیفه تیمی به‌روز شد.");
+    } catch (err) {
+      showToast(`خطا: ${err.message}`, "error");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  // =========================================================
+  // Feature #9: 1-Page Printable Executive Board Report Modal
+  // =========================================================
+  function openBoardReportModal() {
+    const d = STATE.dashboard;
+    const sheet = document.getElementById("boardReportSheet");
+    if (!d || !sheet) return;
+
+    const h = d.health || {};
+    const k = d.kpis || {};
+    const r = d.cashflow_runway || {};
+    const ch = d.channel_radar || {};
+    const sh = (d.shipments && d.shipments.summary) || {};
+    const voc = d.voc_radar || {};
+    const sla = d.team_sla || {};
+    const p0Actions = (d.actions || []).filter((a) => a.status !== "done").slice(0, 4);
+
+    sheet.innerHTML = `
+      <div class="report-header-bar">
+        <div>
+          <h2 style="margin:0;font-size:1.12rem;">گزارش اجرایی هیئت‌مدیره — ${escapeHtml(d.business_name || "")}</h2>
+          <div class="muted-small">تاریخ گزارش: ${escapeHtml(toPersianDigits(d.report_date_jalali || ""))} • تولیدشده توسط دستیار هوشمند مدیر‌یار</div>
+        </div>
+        <span class="tag ${Number(h.overall || 0) >= 75 ? "tag-emerald" : Number(h.overall || 0) >= 50 ? "tag-amber" : "tag-rose"}" style="font-size:0.86rem;padding:6px 12px;">
+          سلامت کل: ${toPersianDigits(h.overall || 0)} / ۱۰۰
+        </span>
+      </div>
+
+      <div class="insight-banner" style="margin:0;">${escapeHtml(toPersianDigits((d.morning_brief && d.morning_brief.headline) || ""))}</div>
+
+      <div class="report-grid-2">
+        <div class="report-box">
+          <h4>💰 نقدینگی و تقویم ۳۰ روزه</h4>
+          <ul>
+            <li>مانده بانک: <strong>${escapeHtml(formatToman(k.bank_balance || 0))}</strong> | چک ۷ روزه: <strong>${escapeHtml(formatToman(k.upcoming_checks_7d || 0))}</strong></li>
+            <li>کف نقدینگی ۳۰ روزه: <strong>${escapeHtml(formatToman(r.min_projected_balance || 0))}</strong> (${toPersianDigits(r.danger_days_count || 0)} روز خطر)</li>
+            <li>مطالبات معوق: <strong>${escapeHtml(formatToman(k.overdue_receivables || 0))}</strong></li>
+          </ul>
+        </div>
+        <div class="report-box">
+          <h4>📊 فروش و سود واقعی کانال‌ها</h4>
+          <ul>
+            <li>فروش هفته: <strong>${escapeHtml(formatToman(k.week_sales || 0))}</strong> | سود تخمینی: <strong>${escapeHtml(formatToman(k.estimated_net_profit_week || 0))}</strong></li>
+            <li>نرخ مرجوعی: <strong>${formatPercent(k.return_rate_pct || 0)}</strong></li>
+            <li>${escapeHtml(toPersianDigits(ch.headline_insight || ""))}</li>
+          </ul>
+        </div>
+        <div class="report-box">
+          <h4>🚚 لجستیک سراسر ایران و صدای مشتری</h4>
+          <ul>
+            <li>مرسولات: <strong>${toPersianDigits(sh.total || 0)}</strong> | تحویل به‌موقع: <strong>${formatPercent(sh.on_time_rate_pct || 0)}</strong> | مشکل/تأخیر: <strong>${toPersianDigits(Number(sh.delayed || 0) + Number(sh.issue || 0))}</strong></li>
+            <li>میانگین رضایت مشتری: <strong>${toPersianDigits(Number(voc.avg_rating || 0).toFixed(1))} از ۵</strong> (منفی: ${formatPercent(voc.negative_pct || 0)})</li>
+            <li>گلوگاه اصلی شکایت: <strong>${escapeHtml((voc.clusters && voc.clusters[0] && voc.clusters[0].category) || "—")}</strong></li>
+          </ul>
+        </div>
+        <div class="report-box">
+          <h4>⏱️ عملکرد تیم (SLA) و اقدامات فوری</h4>
+          <ul>
+            <li>انطباق SLA کل: <strong>${formatPercent(sla.overall_compliance_pct || 0)}</strong> | معوق: <strong>${toPersianDigits(sla.overdue_total || 0)}</strong> | گلوگاه: <strong>${escapeHtml(sla.bottleneck_unit || "—")}</strong></li>
+            ${p0Actions.map((a) => `<li><strong>[${escapeHtml(a.priority)}]</strong> ${escapeHtml(toPersianDigits(a.title))} (${escapeHtml(a.assignee)})</li>`).join("")}
+          </ul>
+        </div>
+      </div>
+    `;
+    document.getElementById("boardReportModalBackdrop").classList.remove("hidden");
+  }
+
+  function closeBoardReportModal() {
+    document.getElementById("boardReportModalBackdrop").classList.add("hidden");
   }
 
   // =========================================================
@@ -2221,6 +2795,7 @@
       STATE.selectedProvince = "all";
       STATE.shipFilterStatus = "all";
       STATE.shipFilterCarrier = "all";
+      STATE.activeRunwayLevers.clear();
       await handleMutationResult(res, "دیتای دمو بازنشانی شد.");
     } catch (err) {
       showToast(`خطا: ${err.message}`, "error");
@@ -2293,6 +2868,15 @@
     document.getElementById("mobileMenuBtn").addEventListener("click", openMobileSidebar);
     document.getElementById("sidebarCloseBtn").addEventListener("click", closeMobileSidebar);
     document.getElementById("sidebarOverlay").addEventListener("click", closeMobileSidebar);
+
+    document.getElementById("openBoardReportBtn").addEventListener("click", openBoardReportModal);
+    document.getElementById("boardReportCloseBtn").addEventListener("click", closeBoardReportModal);
+    document.getElementById("boardReportCancelBtn").addEventListener("click", closeBoardReportModal);
+    document.getElementById("printBoardReportBtn").addEventListener("click", () => window.print());
+    document.getElementById("boardReportModalBackdrop").addEventListener("click", (e) => {
+      if (e.target.id === "boardReportModalBackdrop") closeBoardReportModal();
+    });
+    document.getElementById("feedbackEntryForm").addEventListener("submit", submitFeedbackForm);
 
     document.getElementById("quickEntryBtn").addEventListener("click", () => switchView("entry", "cargo"));
     document.getElementById("topbarBellBtn").addEventListener("click", () => switchView("messages"));
@@ -2493,6 +3077,7 @@
       if (e.key === "Escape") {
         closeActionModal();
         closeShipmentModal();
+        closeBoardReportModal();
         closeMobileSidebar();
       }
     });

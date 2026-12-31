@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 import io
 import json
 import math
@@ -47,7 +48,111 @@ ALL_SALES_COLUMNS = [
     "status",
     "due_date",
     "return_reason",
+    "channel",
 ]
+
+VALID_CHANNELS = ["دیجی‌کالا", "باسلام", "سایت شخصی", "فروش عمده"]
+
+CHANNEL_FEE_CONFIG: dict[str, dict[str, float]] = {
+    "دیجی‌کالا": {"commission_pct": 14.0, "ship_pct": 2.4, "return_handling_per_unit": 420_000},
+    "باسلام": {"commission_pct": 8.0, "ship_pct": 1.6, "return_handling_per_unit": 240_000},
+    "سایت شخصی": {"commission_pct": 1.5, "ship_pct": 1.0, "return_handling_per_unit": 150_000},
+    "فروش عمده": {"commission_pct": 0.0, "ship_pct": 1.2, "return_handling_per_unit": 120_000},
+}
+
+TEAM_UNITS_META: dict[str, dict[str, Any]] = {
+    "واحد مالی": {"lead_name": "خانم کریمی", "sla_target_hours": 12.0},
+    "واحد انبار و تأمین": {"lead_name": "آقای رضایی", "sla_target_hours": 8.0},
+    "واحد لجستیک و ارسال": {"lead_name": "آقای جلالی", "sla_target_hours": 12.0},
+    "واحد فروش و پشتیبانی": {"lead_name": "آقای محمدی", "sla_target_hours": 24.0},
+}
+
+VALID_TEAM_UNITS = set(TEAM_UNITS_META.keys())
+
+
+def _initial_team_tasks() -> list[dict[str, Any]]:
+    return [
+        {
+            "task_id": "TSK-01",
+            "title": "پیگیری وصول مطالبه ۳۵ میلیونی فروشگاه موبایل پارس",
+            "unit": "واحد مالی",
+            "priority": "P0",
+            "elapsed_hours": 11.5,
+            "sla_hours": 8.0,
+            "status": "open",
+            "related_action_id": "act-finance-collect",
+        },
+        {
+            "task_id": "TSK-02",
+            "title": "تطبیق حساب و چک‌های سررسید هفته جاری",
+            "unit": "واحد مالی",
+            "priority": "P1",
+            "elapsed_hours": 6.0,
+            "sla_hours": 24.0,
+            "status": "done",
+            "related_action_id": None,
+        },
+        {
+            "task_id": "TSK-03",
+            "title": "صدور درخواست خرید فوری (PO) پاوربانک ۲۰۰۰۰",
+            "unit": "واحد انبار و تأمین",
+            "priority": "P0",
+            "elapsed_hours": 9.5,
+            "sla_hours": 6.0,
+            "status": "open",
+            "related_action_id": "act-inventory-po",
+        },
+        {
+            "task_id": "TSK-04",
+            "title": "تست کابل شارژ پارت B هدفون X-Pro در انبار",
+            "unit": "واحد انبار و تأمین",
+            "priority": "P0",
+            "elapsed_hours": 10.0,
+            "sla_hours": 8.0,
+            "status": "open",
+            "related_action_id": "act-sales-returns",
+        },
+        {
+            "task_id": "TSK-05",
+            "title": "پیگیری ۳ مرسوله معطل در هاب جنوب تیپاکس اهواز",
+            "unit": "واحد لجستیک و ارسال",
+            "priority": "P0",
+            "elapsed_hours": 26.0,
+            "sla_hours": 12.0,
+            "status": "open",
+            "related_action_id": "act-logistics-reroute",
+        },
+        {
+            "task_id": "TSK-06",
+            "title": "اصلاح کدپستی مرسولات تبریز در پست پیشتاز",
+            "unit": "واحد لجستیک و ارسال",
+            "priority": "P1",
+            "elapsed_hours": 19.5,
+            "sla_hours": 16.0,
+            "status": "open",
+            "related_action_id": "act-logistics-reroute",
+        },
+        {
+            "task_id": "TSK-07",
+            "title": "تماس و پیشنهاد بازگشت برای ۴ مشتری عمده VIP",
+            "unit": "واحد فروش و پشتیبانی",
+            "priority": "P1",
+            "elapsed_hours": 14.0,
+            "sla_hours": 24.0,
+            "status": "open",
+            "related_action_id": "act-customers-winback",
+        },
+        {
+            "task_id": "TSK-08",
+            "title": "پاسخ‌گویی به تیکت‌ها و نظرات ۱ ستاره دیجی‌کالا",
+            "unit": "واحد فروش و پشتیبانی",
+            "priority": "P1",
+            "elapsed_hours": 5.0,
+            "sla_hours": 12.0,
+            "status": "done",
+            "related_action_id": "act-sales-returns",
+        },
+    ]
 
 DEPARTMENT_LABELS = {
     "finance": "مالی و چک‌ها",
@@ -340,6 +445,8 @@ class BusinessEngine:
         self.checks_df: pd.DataFrame = pd.DataFrame()
         self.customers_df: pd.DataFrame = pd.DataFrame()
         self.shipments_df: pd.DataFrame = pd.DataFrame()
+        self.feedback_df: pd.DataFrame = pd.DataFrame()
+        self.team_tasks: list[dict[str, Any]] = []
         self.map_geo: dict[str, Any] | None = None
         self.completed_actions: dict[str, str] = {}
         self.event_log: list[dict[str, str]] = []
@@ -370,6 +477,11 @@ class BusinessEngine:
         self.sales_df["cost_price"] = self.sales_df["cost_price"].astype(int)
         self.sales_df["status"] = self.sales_df["status"].astype(str).str.strip().str.lower()
         self.sales_df["return_reason"] = self.sales_df["return_reason"].fillna("").astype(str).str.strip()
+        if "channel" not in self.sales_df.columns:
+            self.sales_df["channel"] = "سایت شخصی"
+        else:
+            self.sales_df["channel"] = self.sales_df["channel"].fillna("سایت شخصی").astype(str).str.strip()
+            self.sales_df.loc[self.sales_df["channel"] == "", "channel"] = "سایت شخصی"
 
         self.inventory_df = pd.read_csv(inv_path, dtype={"product_id": str})
         self.inventory_df["stock_qty"] = self.inventory_df["stock_qty"].astype(int)
@@ -458,6 +570,30 @@ class BusinessEngine:
                 ]
             )
 
+        fb_path = self.data_dir / "customer_feedback.csv"
+        if fb_path.is_file():
+            self.feedback_df = pd.read_csv(fb_path, dtype={"feedback_id": str, "product_id": str})
+            self.feedback_df["date"] = pd.to_datetime(self.feedback_df["date"]).dt.date
+            self.feedback_df["rating"] = pd.to_numeric(self.feedback_df["rating"], errors="coerce").fillna(3).astype(int)
+            for col in ("channel", "product_name", "province", "carrier", "sentiment", "category", "comment"):
+                self.feedback_df[col] = self.feedback_df[col].fillna("").astype(str).str.strip()
+        else:
+            self.feedback_df = pd.DataFrame(
+                columns=[
+                    "feedback_id",
+                    "date",
+                    "channel",
+                    "product_id",
+                    "product_name",
+                    "province",
+                    "carrier",
+                    "rating",
+                    "sentiment",
+                    "category",
+                    "comment",
+                ]
+            )
+
     def _log_event(self, message: str, time_str: str | None = None) -> None:
         self.event_log.insert(0, {"time": time_str or _current_time_str(), "message": message})
         if len(self.event_log) > 35:
@@ -532,12 +668,13 @@ class BusinessEngine:
         """Reload initial Hesabfa & logistics sample datasets and clear transient state."""
         self._load_dataframes()
         self.completed_actions = {}
+        self.team_tasks = _initial_team_tasks()
         self._sim_seq = 1
         self._entry_seq = 1
         self.event_log = [
             {
                 "time": "۰۸:۳۰",
-                "message": "همگام‌سازی خودکار با ساختار داده حسابفا و سامانه ارسال ایران انجام شد (۵ جدول بارگذاری و تحلیل شد).",
+                "message": "همگام‌سازی خودکار با ساختار داده حسابفا، سامانه ارسال و صدای مشتری انجام شد.",
             }
         ]
         self._seed_initial_messages()
@@ -1210,6 +1347,17 @@ class BusinessEngine:
             shipments_data=shipments_data,
         )
 
+        # V3 Features (#2, #3, #4, #8)
+        cashflow_runway = self._compute_cashflow_runway(
+            bank_balance=bank_balance,
+            checks=checks,
+            week_sales=week_sales,
+            overdue_debtors=overdue_debtors,
+        )
+        channel_radar = self._compute_channel_radar(sales=sales)
+        voc_radar = self._compute_voc_radar(sales=sales, prod_map=prod_map)
+        team_sla = self._compute_team_sla()
+
         return {
             "health": health,
             "kpis": kpis,
@@ -1233,6 +1381,10 @@ class BusinessEngine:
                 "customers": customer_records,
                 "products": product_records,
             },
+            "cashflow_runway": cashflow_runway,
+            "channel_radar": channel_radar,
+            "voc_radar": voc_radar,
+            "team_sla": team_sla,
             "meta": {
                 "cash_deficit": cash_deficit,
                 "nearest_check_days": nearest_check_days,
@@ -1755,6 +1907,10 @@ class BusinessEngine:
             "unread_messages_count": unread_count,
             "shipments": computed["shipments"],
             "records": computed["records"],
+            "cashflow_runway": computed["cashflow_runway"],
+            "channel_radar": computed["channel_radar"],
+            "voc_radar": computed["voc_radar"],
+            "team_sla": computed["team_sla"],
             "settings": {
                 "hesabfa_mode": "sample_sync",
                 "telegram_enabled": False,
@@ -1789,11 +1945,15 @@ class BusinessEngine:
         unit_price: int,
         status: str = "paid",
         return_reason: str = "",
+        channel: str = "سایت شخصی",
     ) -> dict[str, Any]:
         cid = (customer_id or "").strip()
         pid = (product_id or "").strip()
         st = (status or "paid").strip().lower()
         reason = (return_reason or "").strip()
+        ch = (channel or "سایت شخصی").strip()
+        if not ch:
+            ch = "سایت شخصی"
 
         if not cid or not pid:
             raise ValueError("انتخاب مشتری و کالا الزامی است.")
@@ -1842,6 +2002,7 @@ class BusinessEngine:
                     "status": st,
                     "due_date": due_d,
                     "return_reason": reason if st == "returned" else "",
+                    "channel": ch,
                 }
             ]
         )
@@ -2539,6 +2700,819 @@ class BusinessEngine:
         }
 
     # ------------------------------------------------------------------
+    # V3 Analytics Builders (#2 Cashflow Runway, #3 Channel Radar, #4 VoC, #8 Team SLA)
+    # ------------------------------------------------------------------
+
+    def _compute_cashflow_runway(
+        self,
+        *,
+        bank_balance: int,
+        checks: pd.DataFrame,
+        week_sales: int,
+        overdue_debtors: list[dict[str, Any]],
+    ) -> dict[str, Any]:
+        # Conservative daily net operating cash inflow after variable restocking costs
+        daily_gross = float(week_sales) / 7.0 if week_sales > 0 else 50_000_000.0
+        base_daily_inflow = int(max(5_000_000, min(11_000_000, round(daily_gross * 0.155 / 1_000_000) * 1_000_000)))
+
+        pending_checks = checks[checks["status"] == "pending"].copy()
+        running_bal = int(bank_balance)
+        days_list: list[dict[str, Any]] = []
+        min_balance = int(bank_balance)
+        danger_days_count = 0
+        first_danger_day: str | None = None
+
+        fixed_costs = {
+            15: ("اجاره فروشگاه و انبار", 38_000_000),
+            25: ("حقوق و دستمزد پرسنل", 55_000_000),
+        }
+
+        for offset in range(1, 31):
+            d = REFERENCE_DATE + timedelta(days=offset)
+            date_lbl = _jalali_short(d)
+            day_events: list[dict[str, Any]] = []
+
+            # Baseline retail cash inflow (slightly lower on Fridays: weekday()==4)
+            sales_in = int(round(base_daily_inflow * (0.65 if d.weekday() == 4 else 1.0)))
+            inflow = sales_in
+            outflow = 0
+            day_events.append({"type": "sales", "label": "ورودی نقدی فروش روزانه", "amount": sales_in})
+
+            # Pending checks falling on this exact date
+            if not pending_checks.empty:
+                day_chks = pending_checks[pending_checks["due_date"] == d]
+                for _, chk in day_chks.iterrows():
+                    ctype = str(chk["type"])
+                    amt = int(chk["amount"])
+                    cp = str(chk["counterparty"])
+                    if ctype == "payable_check":
+                        outflow += amt
+                        day_events.append({"type": "check_out", "label": f"چک پرداختی ({cp})", "amount": amt})
+                    elif ctype == "receivable_check":
+                        inflow += amt
+                        day_events.append({"type": "check_in", "label": f"چک دریافتی ({cp})", "amount": amt})
+
+            # Recurring fixed costs on days 15 & 25
+            if offset in fixed_costs:
+                fc_label, fc_amt = fixed_costs[offset]
+                outflow += fc_amt
+                day_events.append({"type": "fixed_cost", "label": fc_label, "amount": fc_amt})
+
+            net_change = int(inflow - outflow)
+            running_bal = int(running_bal + net_change)
+            is_danger = bool(running_bal < 0)
+            if running_bal < min_balance:
+                min_balance = running_bal
+            if is_danger:
+                danger_days_count += 1
+                if first_danger_day is None:
+                    first_danger_day = date_lbl
+
+            days_list.append(
+                {
+                    "day_offset": int(offset),
+                    "date_label": date_lbl,
+                    "inflow": int(inflow),
+                    "outflow": int(outflow),
+                    "net_change": int(net_change),
+                    "balance": int(running_bal),
+                    "is_danger": is_danger,
+                    "events": day_events,
+                }
+            )
+
+        # Build 3-4 interactive What-If recovery levers from live overdue debtors + nearest payable check
+        sim_levers: list[dict[str, Any]] = []
+        for idx_d, debtor in enumerate(overdue_debtors[:3]):
+            sim_levers.append(
+                {
+                    "id": f"lever-collect-{debtor['customer_id']}",
+                    "label": f"وصول مطالبه {debtor['name']} ({_fmt_million(debtor['amount'])})",
+                    "amount": int(debtor["amount"]),
+                    "day_offset": int(1 if idx_d == 0 else 2),
+                    "kind": "collect_receivable",
+                }
+            )
+
+        upcoming_payables = pending_checks[
+            (pending_checks["type"] == "payable_check")
+            & (pending_checks["due_date"] > REFERENCE_DATE)
+            & (pending_checks["due_date"] <= REFERENCE_DATE + timedelta(days=20))
+        ].sort_values("due_date")
+        if not upcoming_payables.empty:
+            first_p = upcoming_payables.iloc[0]
+            p_offset = int((first_p["due_date"] - REFERENCE_DATE).days)
+            p_amt = int(first_p["amount"])
+            p_cp = str(first_p["counterparty"])
+            sim_levers.append(
+                {
+                    "id": f"lever-delay-{first_p['id']}",
+                    "label": f"استمهال ۷ روزه چک {p_cp} ({_fmt_million(p_amt)})",
+                    "amount": p_amt,
+                    "day_offset": max(1, min(23, p_offset)),
+                    "kind": "delay_check",
+                }
+            )
+
+        return {
+            "starting_balance": int(bank_balance),
+            "min_projected_balance": int(min_balance),
+            "danger_days_count": int(danger_days_count),
+            "first_danger_day": first_danger_day,
+            "days": days_list,
+            "sim_levers": sim_levers,
+        }
+
+    def _compute_channel_radar(self, *, sales: pd.DataFrame) -> dict[str, Any]:
+        df = sales.copy()
+        if "channel" not in df.columns:
+            df["channel"] = "سایت شخصی"
+        df["channel"] = df["channel"].fillna("سایت شخصی").astype(str).str.strip()
+        df.loc[df["channel"] == "", "channel"] = "سایت شخصی"
+
+        # Ensure all 4 standard channels plus any custom channel appear cleanly
+        channel_names = list(VALID_CHANNELS)
+        for ch in df["channel"].unique().tolist():
+            if ch not in channel_names:
+                channel_names.append(ch)
+
+        total_gross_all = int(df[df["status"] != "returned"]["line_total"].sum()) or 1
+        channel_stats: list[dict[str, Any]] = []
+
+        for ch in channel_names:
+            sub = df[df["channel"] == ch]
+            non_ret = sub[sub["status"] != "returned"]
+            ret = sub[sub["status"] == "returned"]
+
+            orders_count = int(len(sub))
+            gross_sales = int(non_ret["line_total"].sum())
+            cogs = int(non_ret["line_cost"].sum())
+            ret_value = int(ret["line_total"].sum())
+            ret_qty = int(ret["qty"].sum())
+
+            cfg = CHANNEL_FEE_CONFIG.get(ch, {"commission_pct": 2.0, "ship_pct": 1.2, "return_handling_per_unit": 150_000})
+            comm_pct = float(cfg["commission_pct"])
+            comm_toman = int(round(gross_sales * (comm_pct / 100.0)))
+            ship_and_ret_cost = int(
+                round(gross_sales * (float(cfg["ship_pct"]) / 100.0))
+                + ret_qty * int(cfg["return_handling_per_unit"])
+                + int(ret["line_margin"].sum())
+            )
+            net_profit = int(gross_sales - cogs - comm_toman - ship_and_ret_cost)
+            net_margin_pct = round((float(net_profit) / float(gross_sales)) * 100.0, 1) if gross_sales > 0 else 0.0
+            denom = gross_sales + ret_value
+            ret_rate_pct = round((float(ret_value) / float(denom)) * 100.0, 1) if denom > 0 else 0.0
+
+            if net_margin_pct >= 18.0:
+                status = "strong"
+                insight = f"سودآورترین کانال با حاشیه خالص {_to_persian_digits(str(net_margin_pct))}٪ و کارمزد حداقلی."
+            elif net_margin_pct >= 12.0:
+                status = "watch"
+                insight = f"حاشیه سود متوسط ({_to_persian_digits(str(net_margin_pct))}٪)؛ قابل بهبود با کاهش هزینه ارسال."
+            else:
+                status = "warning"
+                insight = (
+                    f"کمیسیون {_to_persian_digits(str(comm_pct))}٪ و مرجوعی، حاشیه سود واقعی را به {_to_persian_digits(str(net_margin_pct))}٪ رسانده است."
+                )
+
+            channel_stats.append(
+                {
+                    "channel": ch,
+                    "orders_count": orders_count,
+                    "gross_sales": gross_sales,
+                    "cogs": cogs,
+                    "commission_pct": comm_pct,
+                    "commission_toman": comm_toman,
+                    "shipping_and_returns_cost": ship_and_ret_cost,
+                    "net_profit": net_profit,
+                    "net_margin_pct": float(net_margin_pct),
+                    "return_rate_pct": float(ret_rate_pct),
+                    "status": status,
+                    "insight": insight,
+                }
+            )
+
+        channel_stats.sort(key=lambda c: -c["gross_sales"])
+        top_gross = channel_stats[0] if channel_stats else None
+        best_margin = max(channel_stats, key=lambda c: c["net_margin_pct"]) if channel_stats else None
+
+        if top_gross and best_margin:
+            top_share = round((float(top_gross["gross_sales"]) / float(total_gross_all)) * 100.0, 0)
+            headline_insight = (
+                f"{top_gross['channel']} {_to_persian_digits(str(int(top_share)))}٪ فروش را می‌سازد اما سود واقعی آن "
+                f"{_to_persian_digits(str(top_gross['net_margin_pct']))}٪ است — در مقابل {best_margin['channel']} "
+                f"با {_to_persian_digits(str(best_margin['net_margin_pct']))}٪ سود خالص."
+            )
+        else:
+            headline_insight = "تحلیل سود واقعی کانال‌های فروش آماده است."
+
+        return {
+            "headline_insight": headline_insight,
+            "channels": channel_stats,
+        }
+
+    def _compute_voc_radar(self, *, sales: pd.DataFrame, prod_map: dict[str, Any]) -> dict[str, Any]:
+        fb = self.feedback_df.copy()
+        fb_count = int(len(fb))
+
+        # Ratings & sentiment percentages from feedback records
+        if fb_count > 0:
+            avg_rating = round(float(fb["rating"].mean()), 2)
+            pos = int((fb["sentiment"] == "positive").sum())
+            neu = int((fb["sentiment"] == "neutral").sum())
+            neg = int((fb["sentiment"] == "negative").sum())
+            positive_pct = round((float(pos) / float(fb_count)) * 100.0, 1)
+            neutral_pct = round((float(neu) / float(fb_count)) * 100.0, 1)
+            negative_pct = round((float(neg) / float(fb_count)) * 100.0, 1)
+        else:
+            avg_rating, positive_pct, neutral_pct, negative_pct = 0.0, 0.0, 0.0, 0.0
+
+        # Build unified complaint signals from:
+        # 1) negative/neutral customer_feedback rows
+        # 2) live return_reason rows from sales_invoices
+        # 3) live issue_note rows from shipments
+        complaint_signals: list[dict[str, str]] = []
+
+        def _classify_complaint(text: str, raw_cat: str = "") -> str:
+            norm = _normalize_persian(f"{raw_cat} {text}")
+            if "کابل" in norm or "کیفیت" in norm or "صدا" in norm or "پارت" in norm or "خراب" in norm:
+                return "خرابی کابل و کیفیت محصول"
+            if "کدپستی" in norm or "کد پستی" in norm or "آدرس" in norm or "باجه" in norm:
+                return "نقص آدرس و کدپستی"
+            if "بسته بندی" in norm or "ضربه" in norm or "گرما" in norm or "شکست" in norm or "له" in norm:
+                return "آسیب بسته‌بندی در حمل"
+            if "تاخیر" in norm or "تأخیر" in norm or "هاب" in norm or "معطل" in norm or "توقف" in norm or "باربری" in norm:
+                return "تأخیر ارسال و هاب"
+            return raw_cat.strip() or "سایر شکایت‌ها"
+
+        if fb_count > 0:
+            for _, row in fb[fb["rating"] <= 3].iterrows():
+                cat = _classify_complaint(str(row["comment"]), str(row["category"]))
+                if cat == "رضایت از کیفیت و سرعت":
+                    continue
+                complaint_signals.append(
+                    {
+                        "category": cat,
+                        "product": str(row["product_name"]),
+                        "carrier": str(row["carrier"]),
+                        "province": str(row["province"]),
+                        "quote": str(row["comment"]),
+                    }
+                )
+
+        ret_sales = sales[(sales["status"] == "returned") & (sales["return_reason"] != "")]
+        for _, row in ret_sales.iterrows():
+            pid = str(row["product_id"])
+            pname = str(prod_map.get(pid, {}).get("name", pid))
+            reason = str(row["return_reason"])
+            cat = _classify_complaint(reason)
+            complaint_signals.append(
+                {
+                    "category": cat,
+                    "product": pname,
+                    "carrier": "",
+                    "province": "",
+                    "quote": f"مرجوعی {pname}: {reason}",
+                }
+            )
+
+        prob_ships = self.shipments_df[
+            self.shipments_df["status"].isin(["delayed", "issue", "returned"]) & (self.shipments_df["issue_note"] != "")
+        ]
+        for _, row in prob_ships.iterrows():
+            note = str(row["issue_note"])
+            cat = _classify_complaint(note)
+            complaint_signals.append(
+                {
+                    "category": cat,
+                    "product": str(row["product_name"]),
+                    "carrier": str(row["carrier"]),
+                    "province": str(row["province"]),
+                    "quote": f"ارسال {row['province']} ({row['carrier']}): {note}",
+                }
+            )
+
+        total_complaints = max(1, len(complaint_signals))
+        grouped: dict[str, list[dict[str, str]]] = {}
+        for sig in complaint_signals:
+            grouped.setdefault(sig["category"], []).append(sig)
+
+        fix_map = {
+            "خرابی کابل و کیفیت محصول": "تست کابل شارژ پارت B در انبار پیش از ارسال + مطالبه خسارت از تأمین‌کننده.",
+            "تأخیر ارسال و هاب": "انتقال موقت ارسال‌های جنوب از تیپاکس به چاپار و پیگیری ترخیص هاب اهواز.",
+            "آسیب بسته‌بندی در حمل": "الزامی کردن کارتن ضدضربه برای کالاهای الکترونیکی و مسیرهای گرمسیری.",
+            "نقص آدرس و کدپستی": "اعتبارسنجی خودکار کدپستی ۱۰ رقمی پیش از صدور برچسب پست پیشتاز.",
+        }
+
+        clusters: list[dict[str, Any]] = []
+        for cat, items in grouped.items():
+            cnt = int(len(items))
+            share = round((float(cnt) / float(total_complaints)) * 100.0, 1)
+            # Determine culprit type by category domain
+            if "کابل" in cat or "کیفیت" in cat:
+                culprit_type = "product"
+                vals = [i["product"] for i in items if i["product"]]
+                top_culprit = Counter(vals).most_common(1)[0][0] if vals else "هدفون بلوتوثی مدل X-Pro"
+            elif "هاب" in cat or "تأخیر" in cat or "کدپستی" in cat:
+                culprit_type = "carrier"
+                vals = [i["carrier"] for i in items if i["carrier"]]
+                top_culprit = Counter(vals).most_common(1)[0][0] if vals else "تیپاکس"
+            else:
+                culprit_type = "province"
+                vals = [i["province"] for i in items if i["province"]]
+                top_culprit = Counter(vals).most_common(1)[0][0] if vals else "خوزستان"
+
+            quotes: list[str] = []
+            for it in items:
+                qtxt = it["quote"].strip()
+                if qtxt and qtxt not in quotes:
+                    quotes.append(qtxt)
+                if len(quotes) >= 3:
+                    break
+
+            severity = "critical" if (share >= 30.0 or cnt >= 7) else ("warning" if cnt >= 3 else "info")
+            clusters.append(
+                {
+                    "category": cat,
+                    "count": cnt,
+                    "share_pct": float(share),
+                    "severity": severity,
+                    "top_culprit_type": culprit_type,
+                    "top_culprit": top_culprit,
+                    "sample_quotes": quotes,
+                    "recommended_fix": fix_map.get(cat, "پیگیری مستقیم با مشتری و رفع ریشه تکرار شکایت."),
+                }
+            )
+        clusters.sort(key=lambda c: -c["count"])
+
+        # Recent 10 feedback records (newest first)
+        recent_items: list[dict[str, Any]] = []
+        if fb_count > 0:
+            ordered_fb = fb.copy()
+            ordered_fb["_ord"] = range(len(ordered_fb))
+            ordered_fb = ordered_fb.sort_values(by=["date", "_ord"], ascending=[False, False]).head(10)
+            for _, row in ordered_fb.iterrows():
+                sent = str(row["sentiment"]).lower()
+                if sent not in ("positive", "neutral", "negative"):
+                    rval = int(row["rating"])
+                    sent = "positive" if rval >= 4 else ("neutral" if rval == 3 else "negative")
+                recent_items.append(
+                    {
+                        "id": str(row["feedback_id"]),
+                        "date": row["date"].isoformat() if hasattr(row["date"], "isoformat") else str(row["date"]),
+                        "channel": str(row["channel"]),
+                        "product_name": str(row["product_name"]),
+                        "province": str(row["province"]),
+                        "rating": int(row["rating"]),
+                        "sentiment": sent,
+                        "category": str(row["category"]),
+                        "comment": str(row["comment"]),
+                    }
+                )
+
+        return {
+            "avg_rating": float(avg_rating),
+            "positive_pct": float(positive_pct),
+            "neutral_pct": float(neutral_pct),
+            "negative_pct": float(negative_pct),
+            "total_feedback": int(fb_count),
+            "clusters": clusters,
+            "recent_items": recent_items,
+        }
+
+    def _compute_team_sla(self) -> dict[str, Any]:
+        tasks_out: list[dict[str, Any]] = []
+        for t in self.team_tasks:
+            is_overdue = bool(t["status"] != "done" and float(t["elapsed_hours"]) > float(t["sla_hours"]))
+            tasks_out.append(
+                {
+                    "task_id": str(t["task_id"]),
+                    "title": str(t["title"]),
+                    "unit": str(t["unit"]),
+                    "priority": str(t["priority"]),
+                    "elapsed_hours": round(float(t["elapsed_hours"]), 1),
+                    "sla_hours": round(float(t["sla_hours"]), 1),
+                    "is_overdue": is_overdue,
+                    "status": str(t["status"]),
+                    "related_action_id": t.get("related_action_id"),
+                }
+            )
+
+        units_out: list[dict[str, Any]] = []
+        for unit_name, umeta in TEAM_UNITS_META.items():
+            utasks = [t for t in tasks_out if t["unit"] == unit_name]
+            open_cnt = int(sum(1 for t in utasks if t["status"] != "done"))
+            overdue_cnt = int(sum(1 for t in utasks if t["is_overdue"]))
+            done_cnt = int(sum(1 for t in utasks if t["status"] == "done"))
+            avg_res = round(
+                sum(float(t["elapsed_hours"]) for t in utasks) / float(len(utasks)), 1
+            ) if utasks else 0.0
+            compliant_cnt = int(sum(1 for t in utasks if not t["is_overdue"]))
+            compliance_pct = round((float(compliant_cnt) / float(len(utasks))) * 100.0, 1) if utasks else 100.0
+
+            if overdue_cnt >= 2 or compliance_pct < 40.0:
+                status = "critical"
+                note = f"{_to_persian_digits(str(overdue_cnt))} کار عقب‌افتاده از SLA — گلوگاه فوری."
+            elif overdue_cnt == 1 or compliance_pct < 80.0:
+                status = "warning"
+                note = f"{_to_persian_digits(str(overdue_cnt))} کار نیازمند پیگیری امروز."
+            else:
+                status = "ok"
+                note = "تمام کارها در چارچوب زمان استاندارد (SLA)."
+
+            units_out.append(
+                {
+                    "unit": unit_name,
+                    "lead_name": str(umeta["lead_name"]),
+                    "open_tasks": open_cnt,
+                    "overdue_tasks": overdue_cnt,
+                    "done_tasks": done_cnt,
+                    "avg_resolution_hours": float(avg_res),
+                    "sla_target_hours": float(umeta["sla_target_hours"]),
+                    "sla_compliance_pct": float(compliance_pct),
+                    "status": status,
+                    "bottleneck_note": note,
+                }
+            )
+
+        total_tasks = max(1, len(tasks_out))
+        overdue_total = int(sum(1 for t in tasks_out if t["is_overdue"]))
+        overall_compliance_pct = round((float(total_tasks - overdue_total) / float(total_tasks)) * 100.0, 1)
+
+        # Bottleneck unit = most overdue tasks, tie-break by lowest compliance then highest avg elapsed
+        bottleneck_obj = max(
+            units_out,
+            key=lambda u: (u["overdue_tasks"], -u["sla_compliance_pct"], u["avg_resolution_hours"]),
+        )
+        bottleneck_unit = bottleneck_obj["unit"] if bottleneck_obj["overdue_tasks"] > 0 else "بدون گلوگاه"
+
+        # Sort tasks: overdue open first, then open, then done
+        tasks_out.sort(
+            key=lambda t: (
+                0 if t["is_overdue"] else (1 if t["status"] != "done" else 2),
+                PRIORITY_ORDER.get(t["priority"], 9),
+                -t["elapsed_hours"],
+            )
+        )
+
+        return {
+            "overall_compliance_pct": float(overall_compliance_pct),
+            "overdue_total": overdue_total,
+            "bottleneck_unit": bottleneck_unit,
+            "units": units_out,
+            "tasks": tasks_out,
+        }
+
+    # ------------------------------------------------------------------
+    # V3 Interactive Mutations (Feedback, Team SLA) & Executive Report
+    # ------------------------------------------------------------------
+
+    def add_feedback(
+        self,
+        channel: str,
+        product_name: str,
+        province: str,
+        rating: int,
+        category: str,
+        comment: str,
+    ) -> dict[str, Any]:
+        ch = (channel or "سایت شخصی").strip() or "سایت شخصی"
+        prod = (product_name or "").strip()
+        prov = (province or "تهران").strip() or "تهران"
+        cat = (category or "سایر نظرات").strip() or "سایر نظرات"
+        txt = (comment or "").strip()
+
+        try:
+            r_int = int(rating)
+        except Exception as exc:
+            raise ValueError("امتیاز باید عددی بین ۱ تا ۵ باشد.") from exc
+        if r_int < 1 or r_int > 5:
+            raise ValueError("امتیاز مشتری باید بین ۱ تا ۵ باشد.")
+        if not txt:
+            raise ValueError("متن نظر یا شکایت مشتری نمی‌تواند خالی باشد.")
+        if not prod:
+            raise ValueError("نام کالا الزامی است.")
+
+        sentiment = "positive" if r_int >= 4 else ("neutral" if r_int == 3 else "negative")
+        fb_id = f"FB-LIVE-{self._entry_seq:03d}"
+        self._entry_seq += 1
+
+        new_row = pd.DataFrame(
+            [
+                {
+                    "feedback_id": fb_id,
+                    "date": REFERENCE_DATE,
+                    "channel": ch,
+                    "product_id": "",
+                    "product_name": prod,
+                    "province": prov,
+                    "carrier": "",
+                    "rating": r_int,
+                    "sentiment": sentiment,
+                    "category": cat,
+                    "comment": txt,
+                }
+            ]
+        )
+        self.feedback_df = pd.concat([self.feedback_df, new_row], ignore_index=True)
+
+        new_messages: list[dict[str, Any]] = []
+        if r_int <= 2:
+            norm_cat = _normalize_persian(f"{cat} {txt}")
+            is_log = any(k in norm_cat for k in ["ارسال", "تاخیر", "تأخیر", "تیپاکس", "پست", "بسته"])
+            dept = "logistics" if is_log else "sales"
+            rel_act = "act-logistics-reroute" if is_log else "act-sales-returns"
+            new_messages.append(
+                self._push_message(
+                    department=dept,
+                    severity="critical" if r_int == 1 else "warning",
+                    title=f"شکایت {_to_persian_digits(str(r_int))} ستاره جدید در {ch} ({prod})",
+                    body=f"استان {prov} · دسته «{cat}»: {txt}",
+                    suggested_fix="تماس فوری پشتیبانی با مشتری و بررسی ریشه مشکل در محصول/ارسال.",
+                    related_action_id=rel_act,
+                )
+            )
+
+        log_msg = f"بازخورد جدید {fb_id} ({_to_persian_digits(str(r_int))} ستاره، {ch}) برای «{prod}» ثبت شد."
+        self._log_event(log_msg)
+        return {
+            "message": log_msg,
+            "new_messages": new_messages,
+            "dashboard": self.get_dashboard(role="ceo"),
+        }
+
+    def nudge_team_task(self, task_id: str) -> dict[str, Any]:
+        tid = (task_id or "").strip()
+        target = next((t for t in self.team_tasks if t["task_id"] == tid), None)
+        if target is None:
+            raise KeyError(f"Task '{task_id}' not found.")
+
+        if target["status"] != "done":
+            target["status"] = "nudged"
+
+        lead = TEAM_UNITS_META.get(target["unit"], {}).get("lead_name", target["unit"])
+        new_messages = [
+            self._push_message(
+                department="sales" if "فروش" in target["unit"] else ("finance" if "مالی" in target["unit"] else ("inventory" if "انبار" in target["unit"] else "logistics")),
+                severity="warning",
+                title=f"تذکر فوری SLA به {target['unit']} ({lead})",
+                body=f"کار «{target['title']}» ({_to_persian_digits(str(target['elapsed_hours']))} ساعت سپری‌شده در برابر SLA {_to_persian_digits(str(target['sla_hours']))} ساعته) پیگیری شد.",
+                suggested_fix="دریافت گزارش پیشرفت از مسئول واحد طی ۲ ساعت آینده.",
+                related_action_id=target.get("related_action_id"),
+            )
+        ]
+        log_msg = f"تذکر فوری برای کار {tid} («{target['title']}») به {target['unit']} ارسال شد."
+        self._log_event(log_msg)
+        return {
+            "message": log_msg,
+            "new_messages": new_messages,
+            "dashboard": self.get_dashboard(role="ceo"),
+        }
+
+    def complete_team_task(self, task_id: str) -> dict[str, Any]:
+        tid = (task_id or "").strip()
+        target = next((t for t in self.team_tasks if t["task_id"] == tid), None)
+        if target is None:
+            raise KeyError(f"Task '{task_id}' not found.")
+
+        target["status"] = "done"
+        new_messages = [
+            self._push_message(
+                department="sales" if "فروش" in target["unit"] else ("finance" if "مالی" in target["unit"] else ("inventory" if "انبار" in target["unit"] else "logistics")),
+                severity="info",
+                title=f"تکمیل کار تیمی {tid} در {target['unit']}",
+                body=f"کار «{target['title']}» به عنوان انجام‌شده ثبت شد و شاخص SLA به‌روزرسانی گردید.",
+                suggested_fix="بررسی سایر کارهای باز در بخش اقدامات و پیگیری‌ها.",
+                related_action_id=None,
+            )
+        ]
+        log_msg = f"کار تیمی {tid} («{target['title']}») در {target['unit']} تکمیل شد."
+        self._log_event(log_msg)
+        return {
+            "message": log_msg,
+            "new_messages": new_messages,
+            "dashboard": self.get_dashboard(role="ceo"),
+        }
+
+    def reassign_team_task(self, task_id: str, unit: str) -> dict[str, Any]:
+        tid = (task_id or "").strip()
+        new_unit = (unit or "").strip()
+        if new_unit not in VALID_TEAM_UNITS:
+            raise ValueError(f"واحد سازمانی نامعتبر است ({unit}). مقادیر مجاز: {sorted(VALID_TEAM_UNITS)}")
+
+        target = next((t for t in self.team_tasks if t["task_id"] == tid), None)
+        if target is None:
+            raise KeyError(f"Task '{task_id}' not found.")
+
+        old_unit = target["unit"]
+        target["unit"] = new_unit
+        log_msg = f"مسئولیت کار {tid} («{target['title']}») از {old_unit} به {new_unit} منتقل شد."
+        new_messages = [
+            self._push_message(
+                department="sales" if "فروش" in new_unit else ("finance" if "مالی" in new_unit else ("inventory" if "انبار" in new_unit else "logistics")),
+                severity="info",
+                title=f"بازتخصیص کار {tid} به {new_unit}",
+                body=log_msg,
+                suggested_fix="پایش زمان تحویل کار در واحد جدید.",
+                related_action_id=target.get("related_action_id"),
+            )
+        ]
+        self._log_event(log_msg)
+        return {
+            "message": log_msg,
+            "new_messages": new_messages,
+            "dashboard": self.get_dashboard(role="ceo"),
+        }
+
+    def generate_executive_report(self, fmt: str = "markdown") -> dict[str, Any]:
+        fmt_norm = (fmt or "markdown").strip().lower()
+        if fmt_norm not in ("markdown", "html"):
+            raise ValueError(f"فرمت گزارش نامعتبر است ({fmt}). مقادیر مجاز: markdown, html.")
+
+        dash = self.get_dashboard(role="ceo")
+        health = dash["health"]
+        kpis = dash["kpis"]
+        brief = dash["morning_brief"]
+        runway = dash["cashflow_runway"]
+        ch_radar = dash["channel_radar"]
+        ship_sum = dash["shipments"]["summary"]
+        diags = dash["shipments"]["bottleneck_diagnoses"]
+        voc = dash["voc_radar"]
+        sla = dash["team_sla"]
+        top_actions = [a for a in dash["actions"] if a["status"] == "pending"][:4] or dash["actions"][:4]
+        generated_at = f"{REPORT_DATE_JALALI} — ساعت {_current_time_str()}"
+
+        summary_data = {
+            "business_name": BUSINESS_NAME,
+            "report_date_jalali": REPORT_DATE_JALALI,
+            "health": health,
+            "kpis": kpis,
+            "morning_brief": brief,
+            "cashflow_runway": {
+                "starting_balance": runway["starting_balance"],
+                "min_projected_balance": runway["min_projected_balance"],
+                "danger_days_count": runway["danger_days_count"],
+                "first_danger_day": runway["first_danger_day"],
+            },
+            "channel_radar": ch_radar,
+            "shipments_summary": ship_sum,
+            "voc_summary": {
+                "avg_rating": voc["avg_rating"],
+                "negative_pct": voc["negative_pct"],
+                "total_feedback": voc["total_feedback"],
+                "top_cluster": voc["clusters"][0]["category"] if voc["clusters"] else "",
+            },
+            "team_sla_summary": {
+                "overall_compliance_pct": sla["overall_compliance_pct"],
+                "overdue_total": sla["overdue_total"],
+                "bottleneck_unit": sla["bottleneck_unit"],
+            },
+            "top_actions": [
+                {"id": a["id"], "priority": a["priority"], "title": a["title"], "assignee": a["assignee"], "impact_toman": a["impact_toman"]}
+                for a in top_actions
+            ],
+        }
+
+        if fmt_norm == "markdown":
+            ch_rows = "\n".join(
+                f"| {c['channel']} | {_fmt_million(c['gross_sales'])} | {_to_persian_digits(str(c['commission_pct']))}٪ | {_to_persian_digits(str(c['net_margin_pct']))}٪ |"
+                for c in ch_radar["channels"]
+            )
+            diag_lines = "\n".join(
+                f"- **{d['province']} ({d['city']})**: {d['probable_cause']} ← {d['recommendation']}"
+                for d in diags[:3]
+            ) or "- هیچ گلوگاه بحرانی ثبت نشده است."
+            voc_lines = "\n".join(
+                f"- **{cl['category']}** ({_to_persian_digits(str(cl['count']))} مورد · مقصر اصلی: {cl['top_culprit']}) — {cl['recommended_fix']}"
+                for cl in voc["clusters"][:3]
+            ) or "- شکایت بحرانی ثبت نشده است."
+            act_lines = "\n".join(
+                f"{_to_persian_digits(str(i + 1))}. **[{a['priority']}]** {a['title']} — مسئول: {a['assignee']} (اثر: {_fmt_million(a['impact_toman'])})"
+                for i, a in enumerate(top_actions)
+            )
+            md_content = (
+                f"# گزارش یک‌صفحه‌ای هیئت‌مدیره — {BUSINESS_NAME}\n"
+                f"**تاریخ گزارش:** {generated_at} | **امتیاز سلامت کل:** {_to_persian_digits(str(health['overall']))} از ۱۰۰\n\n"
+                f"## ۱. خلاصه وضعیت اجرایی\n"
+                f"**{brief['headline']}**\n"
+                + "\n".join(f"- {line}" for line in brief["summary_lines"])
+                + f"\n- **نقطه قوت:** {brief['top_win']}\n"
+                f"- **مهم‌ترین ریسک:** {brief['top_risk']}\n\n"
+                f"## ۲. شاخص‌های سلامت و تقویم نقدینگی ۳۰ روزه\n"
+                f"- سلامت بخش‌ها: نقدینگی `{_to_persian_digits(str(health['cashflow']))}` | انبار `{_to_persian_digits(str(health['inventory']))}` | "
+                f"فروش `{_to_persian_digits(str(health['sales']))}` | مشتریان `{_to_persian_digits(str(health['customers']))}` | لجستیک `{_to_persian_digits(str(health['logistics']))}`\n"
+                f"- مانده بانک: **{_fmt_million(runway['starting_balance'])}** | حداقل تراز ۳۰ روزه: **{_fmt_million(runway['min_projected_balance'])}** | "
+                f"روزهای خطر نقدینگی: **{_to_persian_digits(str(runway['danger_days_count']))} روز** (اولین روز: {runway['first_danger_day'] or 'ندارد'})\n\n"
+                f"## ۳. رادار سود واقعی کانال‌های فروش\n"
+                f"{ch_radar['headline_insight']}\n\n"
+                f"| کانال فروش | فروش اسمی | کمیسیون | حاشیه سود واقعی |\n"
+                f"| :--- | :---: | :---: | :---: |\n"
+                f"{ch_rows}\n\n"
+                f"## ۴. لجستیک سراسر ایران (نرخ تحویل به‌موقع: {_to_persian_digits(str(ship_sum['on_time_rate_pct']))}٪)\n"
+                f"{diag_lines}\n\n"
+                f"## ۵. صدای مشتری (میانگین امتیاز: {_to_persian_digits(str(voc['avg_rating']))} از ۵)\n"
+                f"{voc_lines}\n\n"
+                f"## ۶. عملکرد تیم و SLA\n"
+                f"- پایبندی کل به SLA: **{_to_persian_digits(str(sla['overall_compliance_pct']))}٪** | کارهای عقب‌افتاده: **{_to_persian_digits(str(sla['overdue_total']))}** | گلوگاه فعلی: **{sla['bottleneck_unit']}**\n\n"
+                f"## ۷. اولویت‌های تصمیم‌گیری و اقدام امروز\n"
+                f"{act_lines}\n"
+            )
+            return {
+                "filename": "modiryar-executive-report-1405-10-10.md",
+                "content_type": "text/markdown; charset=utf-8",
+                "content": md_content,
+                "generated_at": generated_at,
+                "summary_data": summary_data,
+            }
+
+        # HTML 1-page printable board report (zero external CDN links)
+        esc = html.escape
+        ch_html = "".join(
+            f"<tr><td>{esc(c['channel'])}</td><td>{esc(_fmt_million(c['gross_sales']))}</td>"
+            f"<td>{esc(_to_persian_digits(str(c['commission_pct'])))}٪</td>"
+            f"<td><strong>{esc(_to_persian_digits(str(c['net_margin_pct'])))}٪</strong></td></tr>"
+            for c in ch_radar["channels"]
+        )
+        act_html = "".join(
+            f"<li><span class='badge'>{esc(a['priority'])}</span> <strong>{esc(a['title'])}</strong> "
+            f"— {esc(a['assignee'])} ({esc(_fmt_million(a['impact_toman']))})</li>"
+            for a in top_actions
+        )
+        voc_html = "".join(
+            f"<li><strong>{esc(cl['category'])}</strong> ({esc(_to_persian_digits(str(cl['count'])))} مورد · {esc(cl['top_culprit'])})</li>"
+            for cl in voc["clusters"][:3]
+        )
+        diag_html = "".join(
+            f"<li><strong>{esc(d['province'])} ({esc(d['city'])})</strong>: {esc(d['probable_cause'])}</li>"
+            for d in diags[:3]
+        )
+        brief_html = "".join(f"<li>{esc(line)}</li>" for line in brief["summary_lines"])
+        html_content = f"""<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8" />
+<title>گزارش هیئت‌مدیره — {esc(BUSINESS_NAME)}</title>
+<style>
+  body {{ font-family: 'Vazirmatn', Tahoma, sans-serif; color: #0f172a; background: #fff; margin: 20px auto; max-width: 820px; line-height: 1.6; font-size: 13px; }}
+  header {{ display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #0f172a; padding-bottom: 10px; margin-bottom: 14px; }}
+  h1 {{ margin: 0; font-size: 18px; }}
+  h2 {{ font-size: 14px; margin: 14px 0 6px; color: #1e293b; border-right: 3px solid #2563eb; padding-right: 8px; }}
+  .score {{ background: #0f172a; color: #fff; padding: 6px 14px; border-radius: 8px; font-weight: 700; }}
+  .grid {{ display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 10px 0; }}
+  .kpi {{ border: 1px solid #cbd5e1; border-radius: 8px; padding: 8px; background: #f8fafc; }}
+  .kpi span {{ display: block; font-size: 11px; color: #475569; }}
+  .kpi strong {{ font-size: 14px; }}
+  table {{ width: 100%; border-collapse: collapse; margin-top: 6px; font-size: 12px; }}
+  th, td {{ border: 1px solid #cbd5e1; padding: 6px 8px; text-align: right; }}
+  th {{ background: #f1f5f9; }}
+  ul, ol {{ margin: 4px 0 8px; padding-right: 20px; }}
+  .badge {{ display: inline-block; background: #fee2e2; color: #b91c1c; padding: 1px 6px; border-radius: 4px; font-weight: 700; font-size: 11px; }}
+  .two-col {{ display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }}
+  @media print {{ body {{ margin: 0; font-size: 12px; }} }}
+</style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>گزارش یک‌صفحه‌ای هیئت‌مدیره — {esc(BUSINESS_NAME)}</h1>
+      <div style="color:#475569;font-size:12px;">تاریخ: {esc(generated_at)}</div>
+    </div>
+    <div class="score">سلامت کل: {esc(_to_persian_digits(str(health['overall'])))} / ۱۰۰</div>
+  </header>
+  <p><strong>{esc(brief['headline'])}</strong></p>
+  <ul>{brief_html}</ul>
+  <div class="grid">
+    <div class="kpi"><span>فروش ۷ روزه</span><strong>{esc(_fmt_million(kpis['week_sales']))}</strong></div>
+    <div class="kpi"><span>حداقل تراز ۳۰ روزه</span><strong>{esc(_fmt_million(runway['min_projected_balance']))}</strong></div>
+    <div class="kpi"><span>نرخ تحویل به‌موقع ایران</span><strong>{esc(_to_persian_digits(str(ship_sum['on_time_rate_pct'])))}٪</strong></div>
+    <div class="kpi"><span>پایبندی SLA تیم</span><strong>{esc(_to_persian_digits(str(sla['overall_compliance_pct'])))}٪</strong></div>
+  </div>
+  <h2>رادار سود واقعی کانال‌های فروش</h2>
+  <p style="margin:2px 0 6px;color:#334155;">{esc(ch_radar['headline_insight'])}</p>
+  <table><thead><tr><th>کانال</th><th>فروش اسمی</th><th>کمیسیون</th><th>سود واقعی</th></tr></thead><tbody>{ch_html}</tbody></table>
+  <div class="two-col">
+    <div>
+      <h2>گلوگاه‌های ارسال ایران</h2>
+      <ul>{diag_html}</ul>
+    </div>
+    <div>
+      <h2>صدای مشتری (امتیاز {esc(_to_persian_digits(str(voc['avg_rating'])))}/۵)</h2>
+      <ul>{voc_html}</ul>
+    </div>
+  </div>
+  <h2>اولویت‌های اقدام امروز (گلوگاه تیم: {esc(sla['bottleneck_unit'])})</h2>
+  <ol>{act_html}</ol>
+</body>
+</html>"""
+        return {
+            "filename": "modiryar-executive-report-1405-10-10.html",
+            "content_type": "text/html; charset=utf-8",
+            "content": html_content,
+            "generated_at": generated_at,
+            "summary_data": summary_data,
+        }
+
+    # ------------------------------------------------------------------
     # Simulation, CSV Upload & Assistant Q&A
     # ------------------------------------------------------------------
 
@@ -2573,6 +3547,7 @@ class BusinessEngine:
                         "status": "returned",
                         "due_date": anchor_date,
                         "return_reason": reason,
+                        "channel": "دیجی‌کالا",
                     }
                 )
             self._sim_seq += 1
@@ -2615,6 +3590,7 @@ class BusinessEngine:
                         "status": "paid",
                         "due_date": anchor_date,
                         "return_reason": "",
+                        "channel": "فروش عمده",
                     }
                 )
                 mask = self.inventory_df["product_id"] == pid
@@ -2703,6 +3679,11 @@ class BusinessEngine:
             df["due_date"] = df["date"]
         if "return_reason" not in df.columns:
             df["return_reason"] = ""
+        if "channel" not in df.columns:
+            df["channel"] = "سایت شخصی"
+        else:
+            df["channel"] = df["channel"].fillna("سایت شخصی").astype(str).str.strip()
+            df.loc[df["channel"] == "", "channel"] = "سایت شخصی"
 
         try:
             df["date"] = pd.to_datetime(df["date"], errors="raise").dt.date
@@ -2803,6 +3784,85 @@ class BusinessEngine:
                 if a["status"] == "pending":
                     return a["id"]
             return actions[0]["id"] if actions else None
+
+        # 0A. 30-Day Cashflow Runway
+        if any(k in q for k in ["۳۰ روز", "30 روز", "تقویم نقدینگ", "runway", "پیش بینی نقدینگ", "پیش‌بینی نقدینگ"]):
+            rw = computed["cashflow_runway"]
+            answer = (
+                f"بر اساس پیش‌بینی نقدینگی ۳۰ روزه از مانده فعلی {_fmt_million(rw['starting_balance'])}، "
+                f"حداقل تراز پیش‌بینی‌شده {_fmt_million(rw['min_projected_balance'])} و تعداد روزهای خطر "
+                f"{_to_persian_digits(str(rw['danger_days_count']))} روز (اولین روز خطر: {rw['first_danger_day'] or 'ندارد'}) است. "
+                f"با فعال‌سازی اهرم‌های وصول مطالبات در تقویم نقدینگی می‌توانید روزهای قرمز را به سبز تبدیل کنید."
+            )
+            return {
+                "answer": answer,
+                "supporting_metrics": [
+                    {"label": "مانده شروع", "value": _fmt_million(rw["starting_balance"])},
+                    {"label": "حداقل تراز ۳۰ روزه", "value": _fmt_million(rw["min_projected_balance"])},
+                    {"label": "روزهای خطر نقدینگی", "value": f"{_to_persian_digits(str(rw['danger_days_count']))} روز"},
+                    {"label": "اولین روز خطر", "value": rw["first_danger_day"] or "ندارد"},
+                ],
+                "suggested_action_id": _pick_action("act-finance-collect"),
+            }
+
+        # 0B. Channels / Digikala / Commission / Real Margin
+        if any(k in q for k in ["کانال", "دیجی کالا", "دیجیکالا", "دیجی‌کالا", "باسلام", "کمیسیون", "سود واقعی", "مارجین"]):
+            cr = computed["channel_radar"]
+            ch_metrics = [
+                {
+                    "label": c["channel"],
+                    "value": f"{_to_persian_digits(str(c['net_margin_pct']))}٪ سود واقعی ({_fmt_million(c['gross_sales'])})",
+                }
+                for c in cr["channels"][:4]
+            ]
+            return {
+                "answer": (
+                    f"{cr['headline_insight']} "
+                    f"توصیه می‌شود مشتریان تکراری را به سایت شخصی هدایت کرده و پارت معیوب هدفون را برای کاهش هزینه مرجوعی دیجی‌کالا متوقف کنید."
+                ),
+                "supporting_metrics": ch_metrics,
+                "suggested_action_id": _pick_action("act-sales-returns"),
+            }
+
+        # 0C. Voice of Customer / Sentiment / Complaints
+        if any(k in q for k in ["صدای مشتری", "نظرات", "نظر مشتری", "شکایت", "رضایت", "ستاره", "بازخورد"]):
+            vr = computed["voc_radar"]
+            top_cl = vr["clusters"][0] if vr["clusters"] else None
+            cl_txt = (
+                f"بیشترین شکایت مربوط به «{top_cl['category']}» ({_to_persian_digits(str(top_cl['count']))} مورد · مقصر اصلی: {top_cl['top_culprit']}) است."
+                if top_cl
+                else "خوشه شکایت بحرانی ثبت نشده است."
+            )
+            return {
+                "answer": (
+                    f"میانگین امتیاز مشتریان {_to_persian_digits(str(vr['avg_rating']))} از ۵ است "
+                    f"({_to_persian_digits(str(vr['positive_pct']))}٪ مثبت، {_to_persian_digits(str(vr['negative_pct']))}٪ منفی). {cl_txt}"
+                ),
+                "supporting_metrics": [
+                    {"label": "میانگین امتیاز", "value": f"{_to_persian_digits(str(vr['avg_rating']))} از ۵"},
+                    {"label": "نظرات منفی", "value": f"{_to_persian_digits(str(vr['negative_pct']))}٪"},
+                    {"label": "تعداد کل بازخوردها", "value": f"{_to_persian_digits(str(vr['total_feedback']))} مورد"},
+                    {"label": "بیشترین شکایت", "value": top_cl["category"] if top_cl else "—"},
+                ],
+                "suggested_action_id": _pick_action("act-sales-returns"),
+            }
+
+        # 0D. Team SLA / Internal Bottlenecks
+        if any(k in q for k in ["تیم", "sla", "واحد", "گلوگاه داخلی", "تسک", "عملکرد تیم", "عقب افتاده"]):
+            ts = computed["team_sla"]
+            return {
+                "answer": (
+                    f"پایبندی کل تیم به SLA برابر {_to_persian_digits(str(ts['overall_compliance_pct']))}٪ است "
+                    f"و {_to_persian_digits(str(ts['overdue_total']))} کار از زمان استاندارد عبور کرده‌اند. "
+                    f"اصلی‌ترین گلوگاه فعلی «{ts['bottleneck_unit']}» است که می‌توانید از بخش اقدامات برای آن تذکر فوری بفرستید."
+                ),
+                "supporting_metrics": [
+                    {"label": "پایبندی کل SLA", "value": f"{_to_persian_digits(str(ts['overall_compliance_pct']))}٪"},
+                    {"label": "کارهای عقب‌افتاده", "value": f"{_to_persian_digits(str(ts['overdue_total']))} کار"},
+                    {"label": "واحد گلوگاه", "value": ts["bottleneck_unit"]},
+                ],
+                "suggested_action_id": _pick_action("act-logistics-reroute"),
+            }
 
         # 1. Logistics / Shipments / Provinces / Carriers
         if any(

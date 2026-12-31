@@ -24,6 +24,7 @@ VALID_SIMULATE_EVENTS = {"returns_spike", "stock_drain", "new_payable_check"}
 VALID_INVOICE_STATUSES = {"paid", "unpaid", "returned"}
 VALID_CHECK_TYPES = {"payable_check", "receivable_check", "bank_adjustment"}
 VALID_SHIPMENT_STATUSES = {"delivered", "in_transit", "delayed", "issue", "returned"}
+VALID_REPORT_FORMATS = {"markdown", "html"}
 
 SAMPLE_CSV_CONTENT = (
     "invoice_id,date,customer_id,product_id,qty,unit_price,cost_price,status,due_date,return_reason\n"
@@ -55,6 +56,20 @@ class InvoiceEntryRequest(BaseModel):
     unit_price: int
     status: str = Field(default="paid")
     return_reason: str = Field(default="")
+    channel: str = Field(default="سایت شخصی")
+
+
+class FeedbackEntryRequest(BaseModel):
+    channel: str = Field(default="سایت شخصی")
+    product_name: str = Field(default="")
+    province: str = Field(default="تهران")
+    rating: int
+    category: str = Field(default="سایر نظرات")
+    comment: str
+
+
+class ReassignTeamTaskRequest(BaseModel):
+    unit: str
 
 
 class CheckEntryRequest(BaseModel):
@@ -117,7 +132,7 @@ class ShipmentUpdateRequest(BaseModel):
 app = FastAPI(
     title="ModirYar API",
     description="دستیار هوشمند مدیر کسب‌وکار (مدیر‌یار) — پروتوتایپ فاز ۱ (تلگرام در فاز ۲)",
-    version="2.0.0",
+    version="3.0.0",
 )
 
 app.add_middleware(
@@ -227,9 +242,108 @@ def create_invoice_entry(payload: InvoiceEntryRequest) -> dict[str, Any]:
             unit_price=payload.unit_price,
             status=status,
             return_reason=payload.return_reason.strip(),
+            channel=payload.channel.strip() or "سایت شخصی",
         )
     except (ValueError, KeyError, LookupError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/entries/feedback")
+def create_feedback_entry(payload: FeedbackEntryRequest) -> dict[str, Any]:
+    comment = payload.comment.strip()
+    if payload.rating < 1 or payload.rating > 5:
+        raise HTTPException(status_code=400, detail="امتیاز بازخورد باید عددی بین ۱ تا ۵ باشد.")
+    if not comment:
+        raise HTTPException(status_code=400, detail="متن نظر یا شکایت مشتری نمی‌تواند خالی باشد.")
+    try:
+        return engine.add_feedback(
+            channel=payload.channel.strip() or "سایت شخصی",
+            product_name=payload.product_name.strip(),
+            province=payload.province.strip() or "تهران",
+            rating=payload.rating,
+            category=payload.category.strip() or "سایر نظرات",
+            comment=comment,
+        )
+    except (ValueError, KeyError, LookupError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/team/tasks/{task_id}/nudge")
+def nudge_team_task(task_id: str) -> dict[str, Any]:
+    try:
+        return engine.nudge_team_task(task_id)
+    except (KeyError, LookupError) as exc:
+        raise HTTPException(
+            status_code=404,
+            detail=f"کار تیمی با شناسه '{task_id}' یافت نشد.",
+        ) from exc
+    except ValueError as exc:
+        msg = str(exc)
+        if _is_not_found_message(msg):
+            raise HTTPException(status_code=404, detail=msg) from exc
+        raise HTTPException(status_code=400, detail=msg) from exc
+
+
+@app.post("/api/team/tasks/{task_id}/complete")
+def complete_team_task(task_id: str) -> dict[str, Any]:
+    try:
+        return engine.complete_team_task(task_id)
+    except (KeyError, LookupError) as exc:
+        raise HTTPException(
+            status_code=404,
+            detail=f"کار تیمی با شناسه '{task_id}' یافت نشد.",
+        ) from exc
+    except ValueError as exc:
+        msg = str(exc)
+        if _is_not_found_message(msg):
+            raise HTTPException(status_code=404, detail=msg) from exc
+        raise HTTPException(status_code=400, detail=msg) from exc
+
+
+@app.post("/api/team/tasks/{task_id}/reassign")
+def reassign_team_task(task_id: str, payload: ReassignTeamTaskRequest) -> dict[str, Any]:
+    unit = payload.unit.strip()
+    if not unit:
+        raise HTTPException(status_code=400, detail="نام واحد سازمانی مقصد الزامی است.")
+    try:
+        return engine.reassign_team_task(task_id, unit=unit)
+    except (KeyError, LookupError) as exc:
+        raise HTTPException(
+            status_code=404,
+            detail=f"کار تیمی با شناسه '{task_id}' یافت نشد.",
+        ) from exc
+    except ValueError as exc:
+        msg = str(exc)
+        if _is_not_found_message(msg):
+            raise HTTPException(status_code=404, detail=msg) from exc
+        raise HTTPException(status_code=400, detail=msg) from exc
+
+
+@app.get("/api/report/executive")
+def get_executive_report(
+    format: str = Query(default="markdown"),
+    download: bool = Query(default=False),
+) -> Any:
+    fmt = format.strip().lower()
+    if fmt not in VALID_REPORT_FORMATS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"فرمت گزارش نامعتبر است. مقادیر مجاز: {sorted(VALID_REPORT_FORMATS)}",
+        )
+    try:
+        report = engine.generate_executive_report(fmt=fmt)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    if download:
+        return Response(
+            content=report["content"].encode("utf-8"),
+            media_type=report["content_type"],
+            headers={
+                "Content-Disposition": f'attachment; filename="{report["filename"]}"',
+            },
+        )
+    return report
 
 
 @app.post("/api/entries/check")

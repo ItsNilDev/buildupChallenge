@@ -73,6 +73,15 @@
         <span id="sidebarShipmentIssueBadge" class="nav-badge badge-amber hidden">۰</span>
       </button>
 
+      <button type="button" class="nav-item" data-view="insights">
+        <span class="nav-icon" aria-hidden="true">
+          <svg viewBox="0 0 20 20" width="18" height="18" fill="none">
+            <path d="M4 15.5V10M8.5 15.5V6.5M13 15.5V9M16.5 15.5V4.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+          </svg>
+        </span>
+        <span class="nav-label">کانال‌ها و صدای مشتری</span>
+      </button>
+
       <button type="button" class="nav-item" data-view="entry">
         <span class="nav-icon" aria-hidden="true">
           <svg viewBox="0 0 20 20" width="18" height="18" fill="none">
@@ -159,6 +168,7 @@
           <button type="button" class="role-btn" data-role="logistics">لجستیک</button>
         </nav>
 
+        <button type="button" id="openBoardReportBtn" class="btn btn-secondary btn-sm">📄 گزارش هیئت‌مدیره</button>
         <button type="button" id="quickEntryBtn" class="btn btn-primary btn-sm">+ ثبت جدید</button>
 
         <button type="button" id="topbarBellBtn" class="bell-btn" aria-label="پیام‌های مشکلات">
@@ -478,6 +488,105 @@
       </section>
 
       <!-- =====================================================
+           VIEW 3B: CHANNELS & VOICE OF CUSTOMER (کانال‌ها و صدای مشتری)
+           ===================================================== -->
+      <section id="view-insights" class="view-section" aria-label="کانال‌ها و صدای مشتری">
+        <!-- Feature #3: Omnichannel Real Margin Radar -->
+        <article class="card">
+          <div class="card-header wrap-header">
+            <div class="card-title-group">
+              <span class="icon-badge icon-indigo" aria-hidden="true">📊</span>
+              <h2>رادار سود واقعی کانال‌های فروش</h2>
+            </div>
+            <span class="tag tag-indigo">پس از کسر کمیسیون و مرجوعی</span>
+          </div>
+          <div id="channelHeadlineBanner" class="insight-banner">در حال محاسبه سود واقعی کانال‌ها...</div>
+          <div class="insights-channel-grid">
+            <div class="svg-chart-wrap" id="channelChartWrap">
+              <div id="channelMarginChart" class="svg-chart-host"></div>
+            </div>
+            <div id="channelCardsHost" class="channel-cards-grid"></div>
+          </div>
+        </article>
+
+        <!-- Feature #4: Voice of Customer & Complaint Map -->
+        <article class="card">
+          <div class="card-header wrap-header">
+            <div class="card-title-group">
+              <span class="icon-badge icon-rose" aria-hidden="true">💬</span>
+              <h2>رادار صدای مشتری و نقشه شکایت‌ها</h2>
+            </div>
+            <span id="vocAvgRatingPill" class="tag tag-amber">امتیاز ۰ از ۵</span>
+          </div>
+
+          <div id="vocSentimentStrip" class="voc-sentiment-strip"></div>
+
+          <div id="vocClustersHost" class="voc-clusters-grid"></div>
+
+          <details class="review-details voc-feedback-drawer">
+            <summary>+ ثبت بازخورد جدید مشتری ▾</summary>
+            <div class="details-body">
+              <form id="feedbackEntryForm" class="entry-form">
+                <div class="form-row-4">
+                  <div class="form-group">
+                    <label for="fbChannel">کانال</label>
+                    <select id="fbChannel" class="select-input">
+                      <option value="سایت شخصی">سایت شخصی</option>
+                      <option value="دیجی‌کالا">دیجی‌کالا</option>
+                      <option value="باسلام">باسلام</option>
+                      <option value="فروش عمده">فروش عمده</option>
+                    </select>
+                  </div>
+                  <div class="form-group">
+                    <label for="fbProduct">محصول</label>
+                    <input type="text" id="fbProduct" class="text-input" placeholder="مثلاً: هدفون بلوتوثی مدل X-Pro" required>
+                  </div>
+                  <div class="form-group">
+                    <label for="fbProvince">استان</label>
+                    <select id="fbProvince" class="select-input"></select>
+                  </div>
+                  <div class="form-group">
+                    <label for="fbRating">امتیاز (۱ تا ۵)</label>
+                    <select id="fbRating" class="select-input">
+                      <option value="1">۱ — بسیار ناراضی</option>
+                      <option value="2" selected>۲ — ناراضی</option>
+                      <option value="3">۳ — متوسط</option>
+                      <option value="4">۴ — راضی</option>
+                      <option value="5">۵ — عالی</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="form-row-2">
+                  <div class="form-group">
+                    <label for="fbCategory">دسته‌بندی</label>
+                    <select id="fbCategory" class="select-input">
+                      <option value="کیفیت و خرابی کالا">کیفیت و خرابی کالا</option>
+                      <option value="تأخیر و مشکل ارسال">تأخیر و مشکل ارسال</option>
+                      <option value="آسیب بسته‌بندی">آسیب بسته‌بندی</option>
+                      <option value="قیمت و ارزش خرید">قیمت و ارزش خرید</option>
+                      <option value="رضایت و تحسین">رضایت و تحسین</option>
+                    </select>
+                  </div>
+                  <div class="form-group">
+                    <label for="fbComment">متن نظر مشتری</label>
+                    <input type="text" id="fbComment" class="text-input" placeholder="خلاصه نظر یا شکایت مشتری..." required>
+                  </div>
+                </div>
+                <div class="form-actions">
+                  <button type="submit" class="btn btn-primary btn-sm">ثبت بازخورد در رادار</button>
+                </div>
+              </form>
+            </div>
+          </details>
+
+          <details class="review-details">
+            <summary>آخرین نظرات ثبت‌شده مشتریان ▾</summary>
+            <div id="vocRecentHost" class="voc-recent-list"></div>
+          </details>
+        </article>
+      </section>
+
+      <!-- =====================================================
            VIEW 4: INTERACTIVE ENTRY STUDIO (ثبت و ورود اطلاعات)
            ===================================================== -->
       <section id="view-entry" class="view-section" aria-label="ثبت و ورود اطلاعات">
@@ -674,7 +783,7 @@
                     <select id="invProductSelect" class="select-input" required></select>
                   </div>
                 </div>
-                <div class="form-row-3">
+                <div class="form-row-4">
                   <div class="form-group">
                     <label for="invQty">تعداد</label>
                     <input type="number" id="invQty" class="text-input" min="1" value="2" required>
@@ -689,6 +798,15 @@
                       <option value="paid">پرداخت‌شده</option>
                       <option value="unpaid">نسیه</option>
                       <option value="returned">مرجوعی</option>
+                    </select>
+                  </div>
+                  <div class="form-group">
+                    <label for="invChannel">کانال فروش</label>
+                    <select id="invChannel" class="select-input">
+                      <option value="سایت شخصی">سایت شخصی</option>
+                      <option value="دیجی‌کالا">دیجی‌کالا</option>
+                      <option value="باسلام">باسلام</option>
+                      <option value="فروش عمده">فروش عمده</option>
                     </select>
                   </div>
                 </div>
@@ -846,6 +964,27 @@
       <section id="view-finance" class="view-section" aria-label="مالی و چک‌ها">
         <div class="kpi-strip kpi-strip-4" id="financeKpiStrip"></div>
 
+        <!-- Feature #2: 30-Day Cashflow Runway -->
+        <article class="card">
+          <div class="card-header wrap-header">
+            <div class="card-title-group">
+              <span class="icon-badge icon-rose" aria-hidden="true">📅</span>
+              <h2>تقویم و پیش‌بینی نقدینگی ۳۰ روزه (Cashflow Runway)</h2>
+            </div>
+            <div class="inline-actions" id="runwaySummaryPills"></div>
+          </div>
+
+          <div class="svg-chart-wrap runway-chart-wrap" id="runwayChartWrap">
+            <div id="runwayChartHost" class="svg-chart-host"></div>
+            <div id="runwayTooltip" class="chart-tooltip hidden" role="status"></div>
+          </div>
+
+          <div class="runway-levers-block">
+            <div class="sim-label">شبیه‌ساز زنده نجات نقدینگی (What-If) — اهرم‌ها را تیک بزنید:</div>
+            <div id="runwayLeversHost" class="runway-levers-grid"></div>
+          </div>
+        </article>
+
         <div class="finance-tables-stack">
           <article class="card">
             <div class="card-header wrap-header">
@@ -928,6 +1067,34 @@
            VIEW 7: ACTIONS & FOLLOW-UPS (اقدامات و پیگیری‌ها)
            ===================================================== -->
       <section id="view-actions" class="view-section" aria-label="اقدامات و پیگیری‌ها">
+        <!-- Feature #8: Team SLA & Bottleneck Tracker -->
+        <article class="card">
+          <div class="card-header wrap-header">
+            <div class="card-title-group">
+              <span class="icon-badge icon-amber" aria-hidden="true">⏱️</span>
+              <h2>پایش عملکرد تیم و گلوگاه‌های داخلی (SLA)</h2>
+            </div>
+            <div class="inline-actions" id="teamSlaSummaryPills"></div>
+          </div>
+
+          <div id="teamSlaUnitsHost" class="sla-units-grid"></div>
+
+          <div class="table-responsive" style="margin-top:12px;">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>وظیفه</th>
+                  <th>واحد مسئول</th>
+                  <th>زمان / SLA</th>
+                  <th>وضعیت</th>
+                  <th>عملیات فوری</th>
+                </tr>
+              </thead>
+              <tbody id="teamSlaTasksBody"></tbody>
+            </table>
+          </div>
+        </article>
+
         <article class="card">
           <div class="card-header wrap-header">
             <h2>صف اقدامات امروز</h2>
@@ -1110,6 +1277,27 @@
       <div class="modal-footer">
         <button type="button" id="shipModalCancelBtn" class="btn btn-secondary">انصراف</button>
         <button type="button" id="shipModalSaveBtn" class="btn btn-primary">ذخیره تغییرات بار</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Feature #9: 1-Page Printable Executive Board Report Modal -->
+  <div id="boardReportModalBackdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="boardReportModalTitle">
+    <div class="modal-dialog modal-xl">
+      <div class="modal-header no-print">
+        <div>
+          <h3 id="boardReportModalTitle" class="modal-title">📄 گزارش اجرایی تک‌صفحه‌ای هیئت‌مدیره</h3>
+        </div>
+        <button type="button" id="boardReportCloseBtn" class="modal-close" aria-label="بستن">✕</button>
+      </div>
+      <div class="modal-body modal-scroll-body">
+        <div id="boardReportSheet" class="board-report-sheet"></div>
+      </div>
+      <div class="modal-footer no-print">
+        <a href="/api/report/executive?format=markdown&download=1" download class="btn btn-secondary btn-sm">⬇️ دانلود Markdown</a>
+        <a href="/api/report/executive?format=html&download=1" download class="btn btn-secondary btn-sm">⬇️ دانلود HTML</a>
+        <button type="button" id="printBoardReportBtn" class="btn btn-primary btn-sm">🖨️ چاپ / ذخیره PDF</button>
+        <button type="button" id="boardReportCancelBtn" class="btn btn-secondary btn-sm">بستن</button>
       </div>
     </div>
   </div>

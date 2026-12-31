@@ -26,6 +26,7 @@ from backend.main import app  # noqa: E402
 from backend.models import (  # noqa: E402
     AskAssistantResponse,
     DashboardResponse,
+    ExecutiveReportResponse,
     HealthCheckResponse,
     MutationResponse,
     SimulateEventResponse,
@@ -172,6 +173,38 @@ def assert_js_dashboard_contract(data: dict, expected_role: str) -> None:
         if alert.get("related_action_id") is not None and expected_role == "ceo":
             assert alert["related_action_id"] in action_ids
 
+    # V3 Feature #2: 30-day Cashflow Runway
+    runway = data["cashflow_runway"]
+    assert len(runway["days"]) == 30
+    assert isinstance(runway["starting_balance"], int)
+    assert isinstance(runway["min_projected_balance"], int)
+    assert isinstance(runway["danger_days_count"], int)
+    assert isinstance(runway["sim_levers"], list) and len(runway["sim_levers"]) >= 1
+
+    # V3 Feature #3: Omnichannel Real Margin Radar
+    ch_radar = data["channel_radar"]
+    assert ch_radar["headline_insight"]
+    assert len(ch_radar["channels"]) == 4
+    assert {c["channel"] for c in ch_radar["channels"]} == {
+        "دیجی‌کالا",
+        "باسلام",
+        "سایت شخصی",
+        "فروش عمده",
+    }
+
+    # V3 Feature #4: VoC & Complaint Map
+    voc = data["voc_radar"]
+    assert voc["total_feedback"] >= 20
+    assert 1.0 <= voc["avg_rating"] <= 5.0
+    assert len(voc["clusters"]) >= 3
+    assert len(voc["recent_items"]) >= 5
+
+    # V3 Feature #8: Team SLA Tracker
+    sla = data["team_sla"]
+    assert len(sla["units"]) == 4
+    assert len(sla["tasks"]) >= 4
+    assert sla["bottleneck_unit"]
+
 
 def test_1_csv_data_integrity_including_shipments() -> None:
     """Verify all 5 CSV files exist in modiryar/data/ with valid schemas and planted scenarios."""
@@ -187,6 +220,7 @@ def test_1_csv_data_integrity_including_shipments() -> None:
             "status",
             "due_date",
             "return_reason",
+            "channel",
         ],
         "inventory.csv": [
             "product_id",
@@ -235,6 +269,19 @@ def test_1_csv_data_integrity_including_shipments() -> None:
             "shipping_cost",
             "postal_code",
             "receiver_phone",
+        ],
+        "customer_feedback.csv": [
+            "feedback_id",
+            "date",
+            "channel",
+            "product_id",
+            "product_name",
+            "province",
+            "carrier",
+            "rating",
+            "sentiment",
+            "category",
+            "comment",
         ],
     }
 
@@ -296,17 +343,19 @@ def test_2_frontend_v2_font_sidebar_svg_and_dom_contract() -> None:
     assert "font-family: 'Vazirmatn'" in styles_css or "Vazirmatn" in styles_css
     assert 'font-feature-settings: "ss01"' in styles_css
 
-    # All 7 sidebar views present
+    # All 8 sidebar views present (including V3 insights) + @media print rules
     for view_id in (
         "view-overview",
         "view-messages",
         "view-shipments",
+        "view-insights",
         "view-entry",
         "view-finance",
         "view-inventory",
         "view-actions",
     ):
         assert f'id="{view_id}"' in index_html, f"Missing sidebar view section: {view_id}"
+    assert "@media print" in styles_css, "Missing @media print rules for 1-page board report"
 
     # SVG RTL safety & ISO-only date slicing
     assert "direction: ltr" in styles_css
@@ -843,6 +892,124 @@ def test_12_live_uvicorn_http_smoke() -> None:
             proc.kill()
 
 
+def test_13_v3_features_runway_channels_voc_sla_report_and_handoff() -> None:
+    """Verify V3 Features #2, #3, #4, #8, #9 and FEATURES_HANDOFF.md accuracy."""
+    client.post("/api/reset")
+    base = client.get("/api/dashboard?role=ceo").json()
+
+    # Feature #2: 30-day Cashflow Runway shows planted danger days & sim levers
+    assert base["cashflow_runway"]["danger_days_count"] >= 1
+    assert base["cashflow_runway"]["min_projected_balance"] < 0
+    assert len(base["cashflow_runway"]["sim_levers"]) >= 3
+
+    # Feature #3: Omnichannel invoice entry updates channel_radar
+    dk_before = next(c for c in base["channel_radar"]["channels"] if c["channel"] == "دیجی‌کالا")
+    r_inv = client.post(
+        "/api/entries/invoice",
+        json={
+            "customer_id": "C-08",
+            "product_id": "P-101",
+            "qty": 2,
+            "unit_price": 1800000,
+            "status": "paid",
+            "channel": "دیجی‌کالا",
+        },
+    )
+    assert r_inv.status_code == 200, r_inv.text
+    dk_after = next(
+        c for c in r_inv.json()["dashboard"]["channel_radar"]["channels"] if c["channel"] == "دیجی‌کالا"
+    )
+    assert dk_after["gross_sales"] == dk_before["gross_sales"] + 3_600_000
+    assert dk_after["orders_count"] == dk_before["orders_count"] + 1
+
+    # Feature #4: VoC feedback entry (low rating pushes proactive new_messages)
+    r_fb = client.post(
+        "/api/entries/feedback",
+        json={
+            "channel": "دیجی‌کالا",
+            "product_name": "هدفون بلوتوثی مدل X-Pro",
+            "province": "خوزستان",
+            "rating": 1,
+            "category": "خرابی کابل و کیفیت محصول",
+            "comment": "بسته‌بندی آسیب دیده و کابل شارژ داخل جعبه کار نمی‌کند.",
+        },
+    )
+    assert r_fb.status_code == 200, r_fb.text
+    p_fb = r_fb.json()
+    MutationResponse.model_validate(p_fb)
+    assert len(p_fb["new_messages"]) >= 1
+    assert p_fb["dashboard"]["voc_radar"]["total_feedback"] == base["voc_radar"]["total_feedback"] + 1
+    assert client.post(
+        "/api/entries/feedback",
+        json={"rating": 6, "comment": "bad rating"},
+    ).status_code == 400
+    assert client.post(
+        "/api/entries/feedback",
+        json={"rating": 2, "comment": "   "},
+    ).status_code == 400
+
+    # Feature #8: Team SLA nudge, reassign, complete (+ 404/400 validation)
+    task = next(t for t in p_fb["dashboard"]["team_sla"]["tasks"] if t["status"] == "open")
+    tid = task["task_id"]
+    r_nudge = client.post(f"/api/team/tasks/{tid}/nudge")
+    assert r_nudge.status_code == 200, r_nudge.text
+    MutationResponse.model_validate(r_nudge.json())
+    assert next(t for t in r_nudge.json()["dashboard"]["team_sla"]["tasks"] if t["task_id"] == tid)["status"] == "nudged"
+
+    target_unit = next(u["unit"] for u in base["team_sla"]["units"] if u["unit"] != task["unit"])
+    r_reassign = client.post(f"/api/team/tasks/{tid}/reassign", json={"unit": target_unit})
+    assert r_reassign.status_code == 200, r_reassign.text
+    assert next(t for t in r_reassign.json()["dashboard"]["team_sla"]["tasks"] if t["task_id"] == tid)["unit"] == target_unit
+    assert client.post(f"/api/team/tasks/{tid}/reassign", json={"unit": "واحد نامعتبر"}).status_code == 400
+
+    r_complete = client.post(f"/api/team/tasks/{tid}/complete")
+    assert r_complete.status_code == 200, r_complete.text
+    assert next(t for t in r_complete.json()["dashboard"]["team_sla"]["tasks"] if t["task_id"] == tid)["status"] == "done"
+    assert client.post("/api/team/tasks/TASK-UNKNOWN/nudge").status_code == 404
+    assert client.post("/api/team/tasks/TASK-UNKNOWN/complete").status_code == 404
+
+    # Feature #9: 1-Page Executive Board Report (markdown & html, JSON & download)
+    for fmt in ("markdown", "html"):
+        r_rep = client.get(f"/api/report/executive?format={fmt}")
+        assert r_rep.status_code == 200, r_rep.text
+        rep_json = r_rep.json()
+        ExecutiveReportResponse.model_validate(rep_json)
+        assert len(rep_json["content"]) > 200
+        if fmt == "html":
+            assert 'dir="rtl"' in rep_json["content"]
+            assert "http://" not in rep_json["content"] and "https://" not in rep_json["content"]
+
+        r_dl = client.get(f"/api/report/executive?format={fmt}&download=1")
+        assert r_dl.status_code == 200
+        assert "attachment" in r_dl.headers.get("content-disposition", "")
+        assert len(r_dl.text) > 200
+
+    assert client.get("/api/report/executive?format=pdf_invalid").status_code == 400
+
+    # Handoff Guide accuracy check
+    handoff_path = MODIRYAR_DIR / "FEATURES_HANDOFF.md"
+    assert handoff_path.is_file(), "Missing modiryar/FEATURES_HANDOFF.md"
+    handoff_text = handoff_path.read_text(encoding="utf-8")
+    for expected_ref in (
+        "backend/main.py",
+        "backend/engine.py",
+        "backend/models.py",
+        "data/iran_map_svg.json",
+        "data/customer_feedback.csv",
+        "Vazirmatn-VF.woff2",
+        "/api/report/executive",
+        "/api/entries/feedback",
+        "/api/team/tasks/",
+        "cashflow_runway",
+        "channel_radar",
+        "voc_radar",
+        "team_sla",
+    ):
+        assert expected_ref in handoff_text, f"FEATURES_HANDOFF.md missing reference: {expected_ref}"
+
+    client.post("/api/reset")
+
+
 def run_all() -> None:
     tests = [
         test_1_csv_data_integrity_including_shipments,
@@ -858,6 +1025,7 @@ def run_all() -> None:
         test_10_reset_restores_initial_v2_state,
         test_11_no_telegram_or_external_requests_and_workspace_scope,
         test_12_live_uvicorn_http_smoke,
+        test_13_v3_features_runway_channels_voc_sla_report_and_handoff,
     ]
     for fn in tests:
         fn()

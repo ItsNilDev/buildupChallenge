@@ -292,6 +292,129 @@ class EventLogItem(BaseModel):
     message: str
 
 
+# --- V3 Feature Schemas (#2, #3, #4, #8, #9) ---
+
+
+class RunwayEvent(BaseModel):
+    type: Literal["check_out", "check_in", "fixed_cost", "sales"]
+    label: str
+    amount: int
+
+
+class RunwayDay(BaseModel):
+    day_offset: int
+    date_label: str
+    inflow: int
+    outflow: int
+    net_change: int
+    balance: int
+    is_danger: bool
+    events: list[RunwayEvent]
+
+
+class RunwaySimLever(BaseModel):
+    id: str
+    label: str
+    amount: int
+    day_offset: int
+    kind: Literal["collect_receivable", "delay_check"]
+
+
+class CashflowRunway(BaseModel):
+    starting_balance: int
+    min_projected_balance: int
+    danger_days_count: int
+    first_danger_day: Optional[str] = None
+    days: list[RunwayDay]
+    sim_levers: list[RunwaySimLever]
+
+
+class ChannelMarginStat(BaseModel):
+    channel: str
+    orders_count: int
+    gross_sales: int
+    cogs: int
+    commission_pct: float
+    commission_toman: int
+    shipping_and_returns_cost: int
+    net_profit: int
+    net_margin_pct: float
+    return_rate_pct: float
+    status: Literal["strong", "watch", "warning"]
+    insight: str
+
+
+class ChannelRadar(BaseModel):
+    headline_insight: str
+    channels: list[ChannelMarginStat]
+
+
+class VocCluster(BaseModel):
+    category: str
+    count: int
+    share_pct: float
+    severity: SeverityType
+    top_culprit_type: Literal["product", "carrier", "province"]
+    top_culprit: str
+    sample_quotes: list[str]
+    recommended_fix: str
+
+
+class VocFeedbackItem(BaseModel):
+    id: str
+    date: str
+    channel: str
+    product_name: str
+    province: str
+    rating: int
+    sentiment: Literal["positive", "neutral", "negative"]
+    category: str
+    comment: str
+
+
+class VocRadar(BaseModel):
+    avg_rating: float
+    positive_pct: float
+    neutral_pct: float
+    negative_pct: float
+    total_feedback: int
+    clusters: list[VocCluster]
+    recent_items: list[VocFeedbackItem]
+
+
+class TeamUnitSla(BaseModel):
+    unit: str
+    lead_name: str
+    open_tasks: int
+    overdue_tasks: int
+    done_tasks: int
+    avg_resolution_hours: float
+    sla_target_hours: float
+    sla_compliance_pct: float
+    status: Literal["ok", "warning", "critical"]
+    bottleneck_note: str
+
+
+class TeamSlaTask(BaseModel):
+    task_id: str
+    title: str
+    unit: str
+    priority: PriorityType
+    elapsed_hours: float
+    sla_hours: float
+    is_overdue: bool
+    status: Literal["open", "nudged", "done"]
+    related_action_id: Optional[str] = None
+
+
+class TeamSla(BaseModel):
+    overall_compliance_pct: float
+    overdue_total: int
+    bottleneck_unit: str
+    units: list[TeamUnitSla]
+    tasks: list[TeamSlaTask]
+
+
 class DashboardResponse(BaseModel):
     business_name: str
     report_date_jalali: str
@@ -306,6 +429,10 @@ class DashboardResponse(BaseModel):
     unread_messages_count: int
     shipments: ShipmentsDashboard
     records: DashboardRecords
+    cashflow_runway: CashflowRunway
+    channel_radar: ChannelRadar
+    voc_radar: VocRadar
+    team_sla: TeamSla
     settings: DashboardSettings
     event_log: list[EventLogItem]
 
@@ -350,6 +477,28 @@ class AddInvoiceRequest(BaseModel):
     unit_price: int
     status: str = "paid"
     return_reason: str = ""
+    channel: str = "سایت شخصی"
+
+
+class AddFeedbackRequest(BaseModel):
+    channel: str = "سایت شخصی"
+    product_name: str
+    province: str = "تهران"
+    rating: int
+    category: str = "سایر نظرات"
+    comment: str
+
+
+class ReassignTeamTaskRequest(BaseModel):
+    unit: str
+
+
+class ExecutiveReportResponse(BaseModel):
+    filename: str
+    content_type: str
+    content: str
+    generated_at: str
+    summary_data: dict
 
 
 class AddCheckRequest(BaseModel):

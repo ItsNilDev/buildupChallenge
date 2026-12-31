@@ -2177,6 +2177,338 @@ html, body {
 }
 
 /* =========================================================
+   V3 Features (#2 Runway, #3 Channels, #4 VoC, #8 SLA, #9 Report)
+   ========================================================= */
+.runway-chart-wrap {
+  min-height: 245px;
+}
+
+.runway-levers-block {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-color);
+}
+
+.runway-levers-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 9px;
+}
+
+.lever-chip {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 12px;
+  border-radius: 11px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-subtle);
+  cursor: pointer;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  transition: all 0.15s ease;
+}
+
+.lever-chip:hover {
+  border-color: var(--indigo);
+}
+
+.lever-chip.is-active {
+  background: var(--emerald-bg);
+  border-color: var(--emerald);
+  color: #065f46;
+}
+
+.lever-chip input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--emerald);
+  flex-shrink: 0;
+}
+
+.lever-amount {
+  margin-right: auto;
+  font-size: 0.75rem;
+  color: var(--emerald-dark);
+  white-space: nowrap;
+}
+
+/* Feature #3: Channels */
+.insight-banner {
+  background: var(--indigo-bg);
+  border: 1px solid var(--indigo-border);
+  border-right: 4px solid var(--indigo);
+  border-radius: 11px;
+  padding: 10px 14px;
+  font-size: 0.86rem;
+  font-weight: 800;
+  color: var(--bg-sidebar);
+  margin-bottom: 14px;
+}
+
+.insights-channel-grid {
+  display: grid;
+  grid-template-columns: 1.05fr 1.25fr;
+  gap: 16px;
+  align-items: start;
+}
+
+.channel-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+}
+
+.channel-card {
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  padding: 12px 13px;
+  background: var(--bg-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.channel-card.ch-warning {
+  border-color: var(--rose-border);
+  background: #fffafa;
+}
+
+.channel-card.ch-strong {
+  border-color: var(--emerald-border);
+  background: #f5fdf9;
+}
+
+.channel-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.channel-metrics-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.76rem;
+  color: var(--text-secondary);
+}
+
+.channel-insight-line {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  border-top: 1px dashed var(--border-color);
+  padding-top: 5px;
+}
+
+/* Feature #4: VoC */
+.voc-sentiment-strip {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+  padding: 11px 14px;
+  border-radius: 12px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-color);
+}
+
+.voc-bar-track {
+  flex: 1;
+  min-width: 180px;
+  height: 11px;
+  border-radius: 999px;
+  overflow: hidden;
+  display: flex;
+  background: #e2e8f0;
+}
+
+.voc-seg-pos { background: var(--emerald); }
+.voc-seg-neu { background: #94a3b8; }
+.voc-seg-neg { background: var(--rose); }
+
+.voc-clusters-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 11px;
+  margin-bottom: 12px;
+}
+
+.voc-cluster-card {
+  border: 1px solid var(--border-color);
+  border-right-width: 4px;
+  border-radius: 12px;
+  padding: 11px 13px;
+  background: #ffffff;
+}
+
+.voc-cluster-card.sev-critical { border-right-color: var(--rose); }
+.voc-cluster-card.sev-warning { border-right-color: var(--amber); }
+.voc-cluster-card.sev-info { border-right-color: var(--sky); }
+
+.voc-feedback-drawer {
+  margin-top: 6px;
+}
+
+.voc-recent-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-top: 6px;
+}
+
+.voc-recent-item {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  background: #ffffff;
+  border: 1px solid var(--border-color);
+  font-size: 0.78rem;
+}
+
+/* Feature #8: Team SLA */
+.sla-units-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+}
+
+.sla-unit-card {
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  padding: 11px 12px;
+  background: var(--bg-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sla-unit-card.sla-critical {
+  border-color: var(--rose-border);
+  background: #fffafa;
+}
+
+.sla-unit-card.sla-warning {
+  border-color: var(--amber-border);
+  background: #fffdf5;
+}
+
+.sla-select-sm {
+  padding: 4px 7px;
+  font-size: 0.74rem;
+  border-radius: 8px;
+  width: auto;
+  min-width: 118px;
+}
+
+/* Feature #9: 1-Page Printable Executive Board Report */
+.modal-dialog.modal-xl {
+  max-width: 860px;
+}
+
+.board-report-sheet {
+  background: #ffffff;
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  padding: 20px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.report-header-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 2px solid var(--bg-sidebar);
+  padding-bottom: 10px;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.report-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px;
+}
+
+.report-box {
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  padding: 11px 13px;
+  background: #fcfdff;
+}
+
+.report-box h4 {
+  margin: 0 0 7px;
+  font-size: 0.86rem;
+  font-weight: 800;
+  color: var(--bg-sidebar);
+}
+
+.report-box ul {
+  margin: 0;
+  padding-right: 17px;
+  font-size: 0.79rem;
+  color: var(--text-secondary);
+  line-height: 1.6;
+}
+
+@media print {
+  body {
+    background: #ffffff !important;
+  }
+  .sidebar,
+  .sidebar-overlay,
+  .topbar,
+  .loading-bar,
+  .main-views,
+  .toast-container,
+  .no-print {
+    display: none !important;
+  }
+  .app-shell {
+    margin: 0 !important;
+  }
+  #boardReportModalBackdrop {
+    position: static !important;
+    background: transparent !important;
+    padding: 0 !important;
+    display: block !important;
+  }
+  #boardReportModalBackdrop .modal-dialog {
+    max-width: 100% !important;
+    box-shadow: none !important;
+    border: none !important;
+  }
+  #boardReportModalBackdrop .modal-body {
+    padding: 0 !important;
+    max-height: none !important;
+    overflow: visible !important;
+  }
+  .board-report-sheet {
+    border: none !important;
+    padding: 0 !important;
+  }
+}
+
+@media (max-width: 1120px) {
+  .insights-channel-grid,
+  .sla-units-grid,
+  .voc-clusters-grid,
+  .runway-levers-grid,
+  .report-grid-2 {
+    grid-template-columns: 1fr;
+  }
+  .channel-cards-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* =========================================================
    Responsive Breakpoints
    ========================================================= */
 @media (max-width: 1280px) {
