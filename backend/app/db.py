@@ -263,9 +263,10 @@ def init_db() -> None:
             )
             """
         )
-        # Indexes on all workspace_id FKs and unique (metric_id, date)
+        # Upgrade legacy non-unique index cleanly to a true UNIQUE index on (metric_id, date)
+        conn.execute("DROP INDEX IF EXISTS idx_metric_points_metric_date")
         conn.execute(
-            "CREATE UNIQUE INDEX IF NOT EXISTS idx_metric_points_metric_date ON metric_points(metric_id, date)"
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_metric_points_metric_date_uniq ON metric_points(metric_id, date)"
         )
         conn.execute("CREATE INDEX IF NOT EXISTS idx_team_members_ws ON team_members(workspace_id)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_kpi_metrics_ws ON kpi_metrics(workspace_id)")
