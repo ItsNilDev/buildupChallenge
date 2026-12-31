@@ -213,7 +213,9 @@ export default function MetricsPage({
           <div className="rounded-2xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 p-3">
             <span className="text-[11px] text-slate-500">میانگین پایه (μ)</span>
             <p className="text-base font-extrabold text-slate-900 dark:text-white tabular-nums mt-0.5">
-              {formatKpiValue(activeMetric.mean, activeMetric.unit)}
+              {activeMetric.formatted_baseline
+                ? toFaDigits(activeMetric.formatted_baseline)
+                : formatKpiValue(activeMetric.mean ?? activeMetric.baseline_mean, activeMetric.unit)}
             </p>
           </div>
           <div className="rounded-2xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 p-3">
@@ -413,7 +415,7 @@ export default function MetricsPage({
                       </span>
                     </div>
                     <p className="text-xs text-slate-600 dark:text-slate-400">
-                      مقدار: <strong>{toFaDigits(an.formatted_value)}</strong> | Z-Score:{' '}
+                      مقدار: <strong>{toFaDigits(an.formatted_value ?? an.formatted_actual)}</strong> | Z-Score:{' '}
                       <span dir="ltr" className="font-mono">
                         {an.z_score}
                       </span>

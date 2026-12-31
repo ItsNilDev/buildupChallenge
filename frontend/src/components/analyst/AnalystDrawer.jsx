@@ -217,6 +217,10 @@ export default function AnalystDrawer({
 
           {messages.map((m) => {
             const isUser = m.role === 'user'
+            const keyNumbers = m.key_numbers || m.metadata?.key_numbers || []
+            const evidenceBadges = m.evidence_badges || m.metadata?.evidence_badges || []
+            const proposedAction = m.proposed_action || m.metadata?.proposed_action || null
+            const isMasked = Boolean(m.privacy_masked ?? m.metadata?.privacy_masked)
             return (
               <div key={m.id} className={`flex ${isUser ? 'justify-start' : 'justify-end'}`}>
                 <div
@@ -231,9 +235,9 @@ export default function AnalystDrawer({
                   </div>
 
                   {/* Key Numbers Cards */}
-                  {!isUser && m.key_numbers?.length > 0 && (
+                  {!isUser && keyNumbers.length > 0 && (
                     <div className="grid grid-cols-2 gap-2 pt-1">
-                      {m.key_numbers.map((kn, idx) => (
+                      {keyNumbers.map((kn, idx) => (
                         <div
                           key={idx}
                           className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-2.5 py-2"
@@ -248,9 +252,9 @@ export default function AnalystDrawer({
                   )}
 
                   {/* Evidence Badges + Privacy tag */}
-                  {!isUser && (m.evidence_badges?.length > 0 || m.privacy_masked) && (
+                  {!isUser && (evidenceBadges.length > 0 || isMasked) && (
                     <div className="flex flex-wrap gap-1.5 pt-1">
-                      {(m.evidence_badges || []).map((eb, idx) => (
+                      {evidenceBadges.map((eb, idx) => (
                         <span
                           key={idx}
                           className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-cyan-500/10 text-cyan-700 dark:text-cyan-300 border border-cyan-500/20"
@@ -259,7 +263,7 @@ export default function AnalystDrawer({
                           {eb}
                         </span>
                       ))}
-                      {m.privacy_masked && (
+                      {isMasked && (
                         <span className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20">
                           <ShieldCheck className="w-3 h-3" />
                           سپر حریم خصوصی اعمال شد
@@ -269,13 +273,13 @@ export default function AnalystDrawer({
                   )}
 
                   {/* Proposed Action CTA */}
-                  {!isUser && m.proposed_action && (
+                  {!isUser && proposedAction && (
                     <div className="pt-2 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
                       <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300 truncate">
-                        پیشنهاد: {m.proposed_action.title}
+                        پیشنهاد: {proposedAction.title}
                       </span>
                       <button
-                        onClick={() => handleAddAction(m.id, m.proposed_action)}
+                        onClick={() => handleAddAction(m.id, proposedAction)}
                         disabled={addedIds[m.id]}
                         className={`px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold flex items-center gap-1 shrink-0 transition cursor-pointer ${
                           addedIds[m.id]

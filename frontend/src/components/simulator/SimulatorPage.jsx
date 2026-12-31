@@ -105,8 +105,8 @@ export default function SimulatorPage({ workspaceId, onRunSimulator, onCreateAct
       title: step.title,
       description: `اثر پیش‌بینی‌شده از شبیه‌ساز What-If: ${step.expected_impact}`,
       category: 'برنامه نجات شبیه‌ساز',
-      impact_score: 8.8,
-      urgency_score: step.urgency === 'فوری' ? 9.2 : 8.0,
+      impact_score: 9,
+      urgency_score: step.urgency === 'فوری' ? 9 : 8,
       financial_impact_toman: 18000000,
     })
     setAddedSteps((prev) => ({ ...prev, [step.step]: true }))

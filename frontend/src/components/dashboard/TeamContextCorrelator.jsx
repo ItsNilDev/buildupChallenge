@@ -36,8 +36,9 @@ export default function TeamContextCorrelator({
   const [addedIndices, setAddedIndices] = useState({})
 
   function handleInsertSample() {
+    const slugKey = String(workspaceId || 'kalamarket').replace(/^ws[-_]/, '')
     const sample =
-      SAMPLE_MESSAGES_BY_WORKSPACE[workspaceId] || SAMPLE_MESSAGES_BY_WORKSPACE.kalamarket
+      SAMPLE_MESSAGES_BY_WORKSPACE[slugKey] || SAMPLE_MESSAGES_BY_WORKSPACE.kalamarket
     setRawMessages(sample)
   }
 

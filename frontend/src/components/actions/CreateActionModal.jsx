@@ -29,8 +29,8 @@ export default function CreateActionModal({ open, teamMembers = [], onClose, onC
         category,
         assignee_name: assigneeName || 'مسئول تیم',
         assignee_role: assigneeRole || 'عملیات',
-        impact_score: Number(impact),
-        urgency_score: Number(urgency),
+        impact_score: Math.round(Number(impact)),
+        urgency_score: Math.round(Number(urgency)),
         financial_impact_toman: Number(financialImpact || 0),
         estimated_minutes: Number(estimatedMinutes || 30),
       })
@@ -171,7 +171,7 @@ export default function CreateActionModal({ open, teamMembers = [], onClose, onC
                   type="range"
                   min={1}
                   max={10}
-                  step={0.5}
+                  step={1}
                   value={impact}
                   onChange={(e) => setImpact(e.target.value)}
                   className="w-full exec-slider"
@@ -187,7 +187,7 @@ export default function CreateActionModal({ open, teamMembers = [], onClose, onC
                   type="range"
                   min={1}
                   max={10}
-                  step={0.5}
+                  step={1}
                   value={urgency}
                   onChange={(e) => setUrgency(e.target.value)}
                   className="w-full exec-slider"

@@ -111,8 +111,8 @@ class CreateActionRequest(BaseModel):
     metric_key: str = ""
     evidence_badge: str = ""
     financial_impact_toman: float = 0.0
-    impact_score: int = Field(default=7, ge=1, le=10)
-    urgency_score: int = Field(default=7, ge=1, le=10)
+    impact_score: float = Field(default=7.0, ge=1.0, le=10.0)
+    urgency_score: float = Field(default=7.0, ge=1.0, le=10.0)
     estimated_minutes: int = Field(default=20, ge=5, le=480)
     assignee_name: str = "مسئول پیگیری"
     assignee_role: str = "عملیات"
@@ -126,8 +126,8 @@ class UpdateActionRequest(BaseModel):
     description: str | None = None
     assignee_name: str | None = None
     assignee_role: str | None = None
-    impact_score: int | None = Field(default=None, ge=1, le=10)
-    urgency_score: int | None = Field(default=None, ge=1, le=10)
+    impact_score: float | None = Field(default=None, ge=1.0, le=10.0)
+    urgency_score: float | None = Field(default=None, ge=1.0, le=10.0)
 
 
 class CorrelateRequest(BaseModel):
@@ -440,7 +440,9 @@ async def get_actions(
 @app.post("/api/actions")
 async def post_action(req: CreateActionRequest) -> dict[str, Any]:
     ws = _resolve_workspace(req.workspace_id)
-    p_score, p_label, _ = compute_priority(req.impact_score, req.urgency_score)
+    imp_int = int(round(req.impact_score))
+    urg_int = int(round(req.urgency_score))
+    p_score, p_label, _ = compute_priority(imp_int, urg_int)
     drafts = orchestrator.build_three_tone_drafts(
         req.title, req.assignee_name, req.rationale or req.evidence_badge
     )
@@ -456,8 +458,8 @@ async def post_action(req: CreateActionRequest) -> dict[str, Any]:
             "metric_key": req.metric_key,
             "evidence_badge": req.evidence_badge or "منبع: ثبت دستی مدیر",
             "financial_impact_toman": req.financial_impact_toman,
-            "impact_score": req.impact_score,
-            "urgency_score": req.urgency_score,
+            "impact_score": imp_int,
+            "urgency_score": urg_int,
             "priority_score": p_score,
             "priority_label": p_label,
             "estimated_minutes": req.estimated_minutes,
@@ -494,8 +496,8 @@ async def patch_action(action_id: int, req: UpdateActionRequest) -> dict[str, An
     if req.assignee_role is not None:
         fields["assignee_role"] = req.assignee_role
 
-    imp = req.impact_score if req.impact_score is not None else existing["impact_score"]
-    urg = req.urgency_score if req.urgency_score is not None else existing["urgency_score"]
+    imp = int(round(req.impact_score)) if req.impact_score is not None else existing["impact_score"]
+    urg = int(round(req.urgency_score)) if req.urgency_score is not None else existing["urgency_score"]
     if req.impact_score is not None or req.urgency_score is not None:
         p_score, p_label, _ = compute_priority(imp, urg)
         fields["impact_score"] = imp

@@ -100,12 +100,6 @@ export default function App() {
     }
   }, [notify])
 
-  useEffect(() => {
-    if (entered) {
-      loadWorkspaceData(activeWorkspaceId)
-    }
-  }, [entered])
-
   async function handleEnterDemo(scenarioId = 'kalamarket') {
     try {
       await api.switchWorkspace(scenarioId).catch(() => {})

@@ -26,12 +26,26 @@ export default function RootCauseDrawer({
 
   if (!open || !metric || !point) return null
 
-  const breakdown = point.breakdown || []
+  const rawBreakdown = point.breakdown
+  const driversBySeg = Object.fromEntries(
+    (metric.root_cause_drivers || []).map((d) => [d.segment, d])
+  )
+  const breakdown = Array.isArray(rawBreakdown)
+    ? rawBreakdown
+    : rawBreakdown && typeof rawBreakdown === 'object'
+      ? Object.entries(rawBreakdown).map(([label, value]) => ({
+          label,
+          value: Number(value || 0),
+          change_pct: driversBySeg[label]?.delta_percent,
+        }))
+      : []
+
   const maxBreakdownVal = Math.max(...breakdown.map((b) => Math.abs(Number(b.value || 0))), 1)
   const zVal = point.z_score ?? metric.z_score
+  const baseMean = metric.mean ?? metric.baseline_mean ?? 0
   const changePct =
-    metric.mean && metric.mean !== 0
-      ? Number((((point.value - metric.mean) / Math.abs(metric.mean)) * 100).toFixed(1))
+    baseMean && baseMean !== 0
+      ? Number((((point.value - baseMean) / Math.abs(baseMean)) * 100).toFixed(1))
       : metric.change_percent
 
   async function handleCreate() {
@@ -41,9 +55,9 @@ export default function RootCauseDrawer({
       rationale: `انحراف ${formatSignedPercentFa(changePct)} با Z-Score برابر ${zVal} ثبت شده است.`,
       metric_key: metric.key,
       evidence_badge: metric.evidence_badge,
-      impact_score: 9.0,
-      urgency_score: 9.2,
-      financial_impact_toman: metric.unit === 'تومان' ? Math.round(Math.abs(point.value - metric.mean)) : 15000000,
+      impact_score: 9,
+      urgency_score: 9,
+      financial_impact_toman: metric.unit === 'تومان' ? Math.round(Math.abs(point.value - baseMean)) : 15000000,
     })
     setCreated(true)
     setTimeout(() => setCreated(false), 3000)
