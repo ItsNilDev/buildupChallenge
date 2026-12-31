@@ -139,7 +139,8 @@ def _get_client() -> AsyncOpenAI:
     return AsyncOpenAI(
         api_key=settings.AI_API_KEY,
         base_url=settings.AI_BASE_URL,
-        timeout=30.0,
+        timeout=18.0,
+        max_retries=0,
     )
 
 
@@ -187,6 +188,7 @@ async def _call_structured_llm(
             model=target_model,
             messages=messages,
             response_format={"type": "json_object"},
+            max_tokens=1100,
             temperature=0.25,
         )
         raw = (resp.choices[0].message.content or "{}").strip()
