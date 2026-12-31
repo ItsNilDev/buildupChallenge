@@ -1,0 +1,24 @@
+# Environment & Secrets
+.env
+backend/.env
+frontend/.env
+
+# Python
+backend/.venv/
+**/__pycache__/
+*.pyc
+backend/data/*.db
+backend/data/*.db-wal
+backend/data/*.db-shm
+
+# Node
+frontend/node_modules/
+frontend/dist/
+
+# Portable binaries (too large for Git)
+tools/*.exe
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
